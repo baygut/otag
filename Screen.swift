@@ -48,7 +48,7 @@ struct Front {
 }
 
 enum Screen {
-    static let maxElements = 220
+    static let maxElements = 300
     private static var woken: Set<pid_t> = []
     static let maxVisited = 4000
     static let maxSeconds = 0.8
@@ -209,11 +209,13 @@ enum Screen {
     /// Breadth-first, so a huge list deep in the window cannot starve the toolbar.
     private static func walk(_ root: AXUIElement, clip: CGRect?, into found: inout [Element],
                              start: DispatchTime) {
-        var queue = [root]
+        // Each with the name of what it is in. Web pages say the same thing again inside a button or a heading, and
+        // a calendar did that for so many days that its events no longer fitted into the list.
+        var queue: [(node: AXUIElement, within: (name: String, role: String))] = [(root, ("", ""))]
         var next = 0
         while next < queue.count, next < maxVisited, found.count < maxElements,
               elapsed(start) < maxSeconds * 1000 {
-            let node = queue[next]
+            let (node, within) = queue[next]
             next += 1
             var raw: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(node, attributes, [], &raw) == .success,
@@ -221,22 +223,44 @@ enum Screen {
 
             let role = values[0] as? String ?? ""
             let rect = rectangle(values[4], values[5])
+            // A table lists its cells by row and once more by column.
+            if role == "AXColumn" { continue }
             // Skip whole subtrees that are scrolled out of the window.
             if let rect, let clip, rect.width > 0, rect.height > 0, !rect.intersects(clip) { continue }
 
-            if let children = values[7] as? [AXUIElement] { queue.append(contentsOf: children) }
-
-            guard let rect, rect.width > 1, rect.height > 1 else { continue }
             let value = short(values[3] as? String ?? (values[3] as? NSNumber)?.stringValue ?? "")
             let label = [values[1], values[2], values[9], values[8]]
                 .lazy.compactMap { $0 as? String }.map(short).first { !$0.isEmpty } ?? ""
-            let isText = role == "AXTextField" || role == "AXTextArea" || role == "AXSearchField"
-            guard actionable.contains(role) || readable.contains(role) else { continue }
-            if label.isEmpty && value.isEmpty && !isText { continue }
+            let isText = role == "AXTextField" || role == "AXTextArea" || role == "AXSearchField", own = label.isEmpty ? value : label
+            var takes = (rect.map { $0.width > 1 && $0.height > 1 } ?? false) && (actionable.contains(role) || readable.contains(role)) && (!own.isEmpty || isText)
+            // The same thing once more, inside of itself.
+            if takes, !within.name.isEmpty, !isText, own == within.name && (readable.contains(role) || role == within.role) || readable.contains(role) && own.count > 3 && within.name.contains(own) { takes = false }
+            if let children = values[7] as? [AXUIElement] { queue.append(contentsOf: children.map { ($0, takes ? (own, role) : within) }) }
+            guard takes, let rect else { continue }
             found.append(Element(ax: node, role: String(role.dropFirst(2)).lowercased(),
                                  label: label, value: value, frame: rect,
                                  focused: (values[6] as? Bool) ?? false))
         }
+    }
+
+    /// Where something can be taken hold of or dropped on. Pages keep texts for screen readers in boxes of one or
+    /// two pixels, on the line between two fields; what they name is the field around them.
+    static func place(of e: Element) -> CGRect {
+        var node = e.ax, own = e.frame
+        for _ in 0..<5 {
+            if own.width >= 6, own.height >= 6 { return own }
+            guard let parent = copyElement(node, kAXParentAttribute), let around = frame(of: parent) else { break }
+            if around.width >= 6, around.height >= 6 {
+                // From here to where the next one in the row begins.
+                var children: CFTypeRef?
+                AXUIElementCopyAttributeValue(parent, kAXChildrenAttribute as CFString, &children)
+                let next = (children as? [AXUIElement] ?? []).compactMap { frame(of: $0)?.minX }.filter { $0 > own.minX + 6 }.min() ?? around.maxX
+                let left = max(around.minX, own.minX)
+                return CGRect(x: left, y: around.minY, width: max(6, min(next, around.maxX) - left), height: around.height)
+            }
+            (node, own) = (parent, around)
+        }
+        return e.frame
     }
 
     private static func short(_ s: String) -> String {

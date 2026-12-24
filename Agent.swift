@@ -403,7 +403,8 @@ final class Agent {
         case "highlight", "underline", "circle", "arrow":
             let (id, label) = split(rest.isEmpty ? "?" : rest)
             guard let e = element(id), let kind = Ink.Kind(rawValue: verb) else { return "no control \(id)" }
-            DispatchQueue.main.async { Ink.shared.draw(kind, around: e.frame, label: label) }
+            let place = Screen.place(of: e)
+            DispatchQueue.main.async { Ink.shared.draw(kind, around: place, label: label) }
             return nil
         case "drawxy":
             let parts = rest.split(separator: " ", maxSplits: 5).map(String.init)
@@ -462,6 +463,7 @@ final class Agent {
             guard let start = spot(ends[0], from: nil) else { return "cannot find \(ends[0]); X,Y needs a picture first (see)" }
             guard let end = spot(ends[1], from: start) else { return "cannot find \(ends[1]); X,Y needs a picture first (see)" }
             guard hypot(end.x - start.x, end.y - start.y) > 3 else { return "FROM and TO are the same place" }
+            report("          from \(Int(start.x)),\(Int(start.y)) to \(Int(end.x)),\(Int(end.y))")
             Actions.drag(from: start, to: end)
             return nil
         case "clickxy":

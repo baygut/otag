@@ -19,7 +19,7 @@ enum Actions {
         return click(at: center(e))
     }
 
-    static func center(_ e: Element) -> CGPoint { CGPoint(x: e.frame.midX, y: e.frame.midY) }
+    static func center(_ e: Element) -> CGPoint { let p = Screen.place(of: e); return CGPoint(x: p.midX, y: p.midY) }
 
     @discardableResult
     static func click(at p: CGPoint, button: CGMouseButton = .left, count: Int = 1) -> String? {
