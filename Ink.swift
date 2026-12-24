@@ -143,6 +143,18 @@ final class Ink {
         return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 
+    /// A drawing on its sheet of paper, for places where a clear background would swallow the lines.
+    static func onPaper(_ png: Data) -> Data? {
+        guard let drawing = NSBitmapImageRep(data: png)?.cgImage else { return nil }
+        let edge = max(drawing.width, drawing.height) / 16, w = drawing.width + 2 * edge, h = drawing.height + 2 * edge
+        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(srgbRed: 0.984, green: 0.969, blue: 0.941, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        context.draw(drawing, in: CGRect(x: edge, y: edge, width: drawing.width, height: drawing.height))
+        return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    }
+
     func letters(_ text: String, x: Double, y: Double, size: Double, _ color: NSColor) {
         if canvas == nil { open("center", size: "medium") }
         guard let canvas else { return }
@@ -157,7 +169,8 @@ final class Ink {
         if let layer = panels.first(where: { $0.sheet == sheet && $0.panel.frame == screen.frame })?.panel.contentView?.layer { return layer }
         let panel = NSPanel(contentRect: screen.frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.setFrame(screen.frame, display: false)
-        panel.level = .statusBar
+        // Above every app, below what Otag says: a big drawing must not cover the answer.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false

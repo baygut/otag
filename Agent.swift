@@ -4,17 +4,23 @@ final class Agent {
     let brain: Brain
     enum Outcome { case answer(String), question(String), more, ignored, stopped, problem(String) }
     var report: (String) -> Void = { _ in }
-    enum Show { case job(String, String), tell(Int, String), stopJob(Int), card(Card), jobs(Bool), closeCards, save(String, String), saveDrawing(String), home }
+    enum Show { case job(String, String), check(String, String), tell(Int, String), stopJob(Int), card(Card), jobs(Bool), closeCards, save(String, String), saveDrawing(String), remember(String, String), forget(String), home, glide(Glide.Request, CGRect) }
     /// Things for the screen and the background, handled on the main thread.
     var show: (Show) -> Void = { _ in }
     /// The state of the background jobs, for questions about them.
     var jobs: () -> String = { "" }
+    /// The drawing on the screen, or a saved one, as a picture on paper.
+    var drawing: (String) -> (title: String, png: Data)? = { _ in nil }
+    /// The next good look through the camera, with a hint for the user. Waits for it; the camera stays open.
+    var camera: (String) -> Camera.Result = { _ in .problem("no camera") }
+    var closeCamera: () -> Void = {}
+    private var looks = 0
     /// What it is doing now, in the user's words.
     var step: (String) -> Void = { _ in }
     private let dry: Bool
     private static let verbs: Set<String> = [
-        "click", "double", "right", "set", "type", "press", "pause", "play", "open", "url", "scroll", "wait", "look", "see",
-        "clickxy", "task", "tell", "stoptask", "card", "closecards", "tasks", "save", "savedrawing", "home", "window", "desktop", "highlight", "underline", "circle", "arrow", "drawxy", "canvas", "pen", "shade", "letters", "clear", "more", "ask", "ignore", "done",
+        "click", "double", "right", "drag", "set", "type", "press", "pause", "play", "open", "url", "scroll", "glide", "wait", "look", "see", "camera",
+        "clickxy", "task", "check", "tell", "stoptask", "card", "closecards", "tasks", "save", "remember", "forget", "savedrawing", "attach", "export", "home", "window", "desktop", "highlight", "underline", "circle", "arrow", "drawxy", "canvas", "pen", "shade", "letters", "clear", "more", "ask", "ignore", "done",
     ]
     /// A request that was cut off, to be joined with the next words.
     private var unfinished: (text: String, at: Date)?
@@ -63,6 +69,8 @@ final class Agent {
     /// Runs a task, and once more on a fresh connection if Claude never answered.
     @discardableResult
     func run(_ task: String, heard: Bool = false, note: String = "") -> Outcome {
+        defer { if looks > 0 { closeCamera() } }
+        looks = 0
         for attempt in 1...2 {
             let outcome = attemptRun(task, heard: heard, note: note)
             guard case .problem(Brain.silent) = outcome else { return outcome }
@@ -121,13 +129,14 @@ final class Agent {
 
     private func attemptRun(_ task: String, heard: Bool, note: String) -> Outcome {
         acted = false
+        sending = false
         pointedIndex = nil
         stopRequested = false
         var task = task, note = note
         if heard, let first = unfinished, -first.at.timeIntervalSinceNow < 20 { task = first.text + " " + task }
         unfinished = nil
         if let asked, -asked.at.timeIntervalSinceNow < 90 {
-            note += (note.isEmpty ? "" : "\n") + "This is most likely the answer to your question: \(asked.text)"
+            note += (note.isEmpty ? "" : "\n") + "This is most likely the answer to your question: \(asked.text)\nIf it tells what they mean by something, remember it too."
         }
         asked = nil
         if let skipped, -skipped.at.timeIntervalSinceNow < 90 {
@@ -150,12 +159,22 @@ final class Agent {
         report("\(stamp())  read \(snapshot.app): \(snapshot.elements.count) controls in \(Int(snapshot.millis)) ms")
         let pointing = pointerNote(&snapshot)
         if !pointing.isEmpty { report("\(stamp())  \(pointing.trimmingCharacters(in: .newlines))") }
-        brain.send("\(heard ? "Heard" : "Task"): \(task)\n\(note)\n\(pointing)\(jobs())\n\(snapshot.text)")
+        let opening = "\(heard ? "Heard" : "Task"): \(task)\n\(note)\n\(pointing)\(jobs())\n"
+        if Camera.isMeant(task) {
+            looks = 1
+            switch camera("") {
+            case .picture(let photo):
+                report("\(stamp())  look 1 at once, \(photo.count / 1024) KB")
+                brain.send(opening + "The camera was opened for this at once. " + Agent.lookNote(last: false) + " If they clearly meant something on the screen instead, reply look.", jpeg: photo)
+            case .cancelled: report("\(stamp())  camera cancelled"); return .stopped
+            case .problem(let why): return .problem(why)
+            }
+        } else { brain.send(opening + snapshot.text) }
 
-        var retries = 0
+        var retries = 0, doubts = 0
         for round in 1...20 {
             var problem: String?
-            var wantsPicture = false
+            var wantsPicture = false, wantsCamera = false, hint = ""
             var paused = false
             var final: Outcome?
             var lineSeen = false // In this reply; its steps may already have been carried out.
@@ -193,6 +212,8 @@ final class Agent {
                     // Now and then the model explains itself; that is not a failed command.
                     guard Agent.verbs.contains(verb) else { print("\(stamp())  note: \(line)"); continue }
                     report("\(stamp())  \(line)")
+                    // The answer has begun, so nothing more needs to be seen.
+                    if looks > 0, verb != "camera" { closeCamera() }
                     switch verb {
                     case "more": final = .more
                     case "ask": final = .question(rest)
@@ -200,11 +221,12 @@ final class Agent {
                     case "ignore": final = .ignored
                     case "look": paused = true
                     case "see": paused = true; wantsPicture = true
+                    case "camera": paused = true; wantsCamera = true; hint = rest
                     default:
                         if let words = describe(verb, rest, snapshot) { step(words) }
                         acted = true
                         // A dry run leaves the user's apps alone, but may use Otag's own windows and jobs.
-                        if !dry || ["task", "tell", "stoptask", "tasks", "card", "closecards", "save", "savedrawing", "home", "canvas", "pen", "shade", "letters", "clear"].contains(verb) {
+                        if !dry || ["task", "check", "tell", "stoptask", "tasks", "card", "closecards", "save", "remember", "forget", "savedrawing", "home", "canvas", "pen", "shade", "letters", "clear"].contains(verb) {
                             problem = perform(verb, rest, snapshot)
                         }
                     }
@@ -212,11 +234,34 @@ final class Agent {
             }
             if stopRequested { _ = takeMail(); report("\(stamp())  stopped"); return .stopped } // the reply is already over
             let said = takeMail()
+            var doubt = ""
+            if said.isEmpty, !dry, case .answer(let words) = final, Agent.claimsSent(words), let pid = snapshot.pid {
+                let (proof, still) = checkSent(pid)
+                report("\(stamp())  sent? \(proof.isEmpty ? "yes, seen on the page" : proof)")
+                if !proof.isEmpty {
+                    doubts += 1
+                    // Better an honest no than a yes that is not true.
+                    if doubts > 2, still { return .answer(L("Gönderemedim, mesaj hâlâ kutuda duruyor.", "I could not send it. The message is still in the box.")) }
+                    if doubts <= 2 { doubt = proof; final = nil; wantsPicture = !still }
+                }
+            }
             if said.isEmpty, let final {
                 if case .more = final { unfinished = (task, Date()) }
                 if case .question(let text) = final { asked = (text, Date()) }
                 if case .ignored = final { skipped = (task, Date()) }
                 return final
+            }
+            if wantsCamera, said.isEmpty {
+                looks += 1
+                switch camera(hint) {
+                case .picture(let photo):
+                    report("\(stamp())  look \(looks), \(photo.count / 1024) KB")
+                    picture = nil // Its pixels are not places on the screen.
+                    brain.send("Their words were: \(task)\n" + Agent.lookNote(last: looks >= Agent.mostLooks), jpeg: photo)
+                    continue
+                case .cancelled: report("\(stamp())  camera cancelled"); return .stopped
+                case .problem(let why): return .problem(why)
+                }
             }
             if dry && said.isEmpty { report("\(stamp())  dry run ends after one reply"); return .answer("(deneme)") }
 
@@ -225,6 +270,7 @@ final class Agent {
             target = snapshot.pid
             place = snapshot.app
             var message = problem.map { "Your last command failed: \($0). Later ones were skipped.\n" } ?? ""
+            if !doubt.isEmpty { message += "You said it was sent, but: \(doubt)\n" }
             if !said.isEmpty {
                 report("\(stamp())  meanwhile: \(said.joined(separator: " / "))")
                 message += "While you worked, the user said: \(said.joined(separator: " / "))\n"
@@ -259,15 +305,73 @@ final class Agent {
             let e = snapshot.elements[i], name = e.label.isEmpty ? e.value : e.label
             return name.isEmpty ? L("Tıklıyorum", "Clicking") : "\(L("Tıklıyorum", "Clicking")): \(name.prefix(40))"
         case "type", "set": return L("Yazıyorum", "Typing")
+        case "drag": return L("Sürüklüyorum", "Dragging")
         case "press": return L("Tuş: \(rest)", "Key: \(rest)")
+        case "check": return L("Bakıyorum", "Looking")
         case "task": return L("Görev başlatıyorum", "Starting a job")
         case "window": return L("Pencereyi düzenliyorum", "Arranging the window")
         case "desktop": return L("Masaüstü değiştiriyorum", "Switching desktops")
-        case "scroll": return L("Kaydırıyorum", "Scrolling")
+        case "scroll", "glide": return L("Kaydırıyorum", "Scrolling")
         case "highlight", "underline", "circle", "arrow", "drawxy": return L("Gösteriyorum", "Pointing it out")
         case "canvas", "pen", "shade", "letters": return L("Çiziyorum", "Drawing")
+        case "attach": return L("Çizimi ekliyorum", "Attaching the drawing")
+        case "export": return L("Dosyaya kaydediyorum", "Saving to a file")
         default: return nil
         }
+    }
+
+    private static let mostLooks = 5
+    private static func lookNote(last: Bool) -> String {
+        "This is what the camera sees now. " + (last ? "It was the last look. Answer with what you can see, or say what was missing."
+            : "If you can answer from it, do so now; the camera closes by itself. If what they mean is not in it yet, or cannot be read, reply only: camera HINT, with at most five words that help them, such as Biraz yaklaştır. The next look comes by itself.")
+    }
+
+    // MARK: - Was it really sent?
+
+    /// The last text it wrote into a box, and whether something was done since that sends.
+    private var written = "", sending = false
+
+    static func claimsSent(_ words: String) -> Bool {
+        let said = words.lowercased(with: Locale(identifier: "tr_TR"))
+        return ["gönderdim", "gönderildi", "ilettim", "iletildi", "yolladım", "i sent", "sent it", "message sent", "it is sent", "sent the"].contains { said.contains($0) }
+    }
+
+    /// Watches the commands for writing and sending.
+    private func note(_ verb: String, _ rest: String, _ snapshot: Snapshot) {
+        switch verb {
+        case "type":
+            let text = rest.replacingOccurrences(of: "\\n", with: " ").trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty { written = text }
+            if rest.hasSuffix("\\n") { sending = true }
+        case "set": written = split(rest.isEmpty ? "?" : rest).1
+        case "press":
+            guard rest.lowercased().contains("return") || rest.lowercased().contains("enter") else { return }
+            sending = true
+        case "click":
+            guard let i = Int(rest.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))), snapshot.elements.indices.contains(i) else { return }
+            let name = snapshot.elements[i].label.lowercased(with: Locale(identifier: "tr_TR"))
+            guard ["send", "gönder", "submit", "post", "ilet"].contains(where: { name.hasPrefix($0) }) else { return }
+            sending = true
+            // The user may have written it, or an earlier task did.
+            let boxes = snapshot.elements.filter { ["textarea", "textfield"].contains($0.role) && !$0.value.isEmpty }
+            if let box = boxes.first(where: { $0.focused }) ?? boxes.last { written = box.value.replacingOccurrences(of: "...", with: "") }
+        default: break
+        }
+    }
+
+    /// Empty when the message is on the page and no longer in its box; otherwise what is wrong.
+    private func checkSent(_ pid: pid_t) -> (String, stillInBox: Bool) {
+        guard sending else { return ("nothing you did in this task sends anything. Look at the screen, send it if it is not sent, and then say what is true.", false) }
+        guard !written.isEmpty else { return ("that was not a text Otag can look for. Look at the picture: the message or the image must stand in the chat and no longer in the box. Then say what is true.", false) }
+        var last = (box: false, page: false)
+        let start = DispatchTime.now()
+        repeat {
+            last = Screen.find(written, pid: pid)
+            if last.page && !last.box { return ("", false) }
+            usleep(250_000)
+        } while Screen.elapsed(start) < 2500
+        if last.box { return ("the text \"\(written.prefix(60))\" is still in the box, so it was NOT sent. Send it another way, such as with the send button or cmd+return, then write done.", true) }
+        return ("the box is empty, but the text \"\(written.prefix(60))\" is not on the page. Look at the picture and say what is true.", false)
     }
 
     private func split(_ line: String) -> (String, String) {
@@ -285,8 +389,9 @@ final class Agent {
             }
             return snapshot.elements[i]
         }
+        note(verb, rest, snapshot)
         defer { if !["pen", "shade", "letters"].contains(verb) { usleep(30_000) } }
-        if ["type", "press", "set", "clickxy", "scroll"].contains(verb),
+        if ["type", "press", "set", "clickxy", "drag", "scroll", "glide", "attach"].contains(verb),
            let front = Screen.frontmost(), front.pid != target {
             return "\(front.name) is in front now, not the app you planned for"
         }
@@ -338,6 +443,23 @@ final class Agent {
             guard let e = element(rest) else { return "no control \(rest)" }
             return Actions.click(at: Actions.center(e), button: verb == "right" ? .right : .left,
                                  count: verb == "double" ? 2 : 1)
+        case "drag":
+            // drag FROM to TO; each is a control, or X,Y of the last picture. "=" keeps that side as it is.
+            let ends = rest.components(separatedBy: " to ").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard ends.count == 2 else { return "drag needs FROM to TO" }
+            func spot(_ s: String, from: CGPoint?) -> CGPoint? {
+                let sides = s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                guard sides.count == 2 else { return element(s).map(Actions.center) }
+                guard let picture else { return nil }
+                func side(_ text: String, _ start: CGFloat, _ same: CGFloat?) -> CGFloat? { text == "=" ? same : Double(text).map { start + $0 / picture.scale } }
+                guard let x = side(sides[0], picture.frame.minX, from?.x), let y = side(sides[1], picture.frame.minY, from?.y) else { return nil }
+                return CGPoint(x: x, y: y)
+            }
+            guard let start = spot(ends[0], from: nil) else { return "cannot find \(ends[0]); X,Y needs a picture first (see)" }
+            guard let end = spot(ends[1], from: start) else { return "cannot find \(ends[1]); X,Y needs a picture first (see)" }
+            guard hypot(end.x - start.x, end.y - start.y) > 3 else { return "FROM and TO are the same place" }
+            Actions.drag(from: start, to: end)
+            return nil
         case "clickxy":
             let n = rest.split(separator: " ").compactMap { Double($0) }
             guard n.count == 2, let picture else { return "clickxy needs a picture and X Y" }
@@ -356,17 +478,33 @@ final class Agent {
             return nil
         case "press": return Actions.keys(rest)
         case "home": show(.home); return nil
+        case "attach":
+            guard let picture = drawing(rest) else { return "there is no drawing on the screen or among the saved ones" }
+            written = "" // What goes out now is a picture, which only a look can confirm.
+            return Actions.paste(picture: picture.png)
+        case "export":
+            guard let picture = drawing(rest) else { return "there is no drawing on the screen or among the saved ones" }
+            let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let name = picture.title.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: " ")
+            var file = folder.appendingPathComponent("\(name).png"), n = 2
+            while FileManager.default.fileExists(atPath: file.path) { file = folder.appendingPathComponent("\(name) \(n).png"); n += 1 }
+            do { try picture.png.write(to: file) } catch { return "it could not be written: \(error.localizedDescription)" }
+            print("  exported \(file.lastPathComponent)")
+            return nil
         case "savedrawing":
             guard DispatchQueue.main.sync(execute: { Ink.shared.hasArt }) else { return "there is no drawing on the screen" }
             show(.saveDrawing(rest))
             return nil
-        case "task", "card", "save":
-            // task TITLE :: INSTRUCTIONS   card KIND TITLE :: BODY
+        case "forget": show(.forget(rest)); return nil
+        case "task", "check", "card", "save", "remember":
+            // task TITLE :: INSTRUCTIONS   card KIND TITLE :: BODY   remember NAME :: MEANING
             guard let mark = rest.range(of: "::") else { return "\(verb) needs :: between title and text" }
             let head = rest[..<mark.lowerBound].trimmingCharacters(in: .whitespaces)
             let body = rest[mark.upperBound...].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\\n", with: "\n")
             if verb == "task" { show(.job(head, body)); return nil }
+            if verb == "check" { show(.check(head, body)); return nil }
             if verb == "save" { show(.save(head, body)); return nil }
+            if verb == "remember" { show(.remember(head, body)); return nil }
             let (kind, title) = split(head.isEmpty ? "text" : head)
             guard let known = Card.Kind(rawValue: kind) else { return "unknown card \(kind)" }
             show(.card(Card(kind: known, title: title, body: body)))
@@ -400,8 +538,8 @@ final class Agent {
             if let problem = Actions.open([address]) { return problem }
             let browser = URL(string: address).flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
             return waitForApp { browser == nil || $0.bundle?.standardizedFileURL == browser?.standardizedFileURL }
-        case "scroll":
-            // scroll down 2 in 14: the part of the window that holds control 14.
+        case "scroll", "glide":
+            // scroll down 2 in 14, glide down slow in 14: the part of the window that holds control 14.
             let halves = rest.components(separatedBy: " in ")
             let parts = halves[0].split(separator: " ")
             var place = Picture.windowFrame()
@@ -411,7 +549,12 @@ final class Agent {
                 let seen = e.frame.intersection(place ?? e.frame).intersection(Screen.uncovered(at: e.frame))
                 guard seen.width > 2, seen.height > 2 else { return "control \(halves[1]) is hidden; use one higher up" }
                 place = seen
-
+            }
+            if verb == "glide" {
+                guard let place else { return "there is no window to scroll" }
+                let speed = parts.contains("slow") ? Glide.slow : parts.contains("fast") ? Glide.fast : Glide.normal
+                show(.glide(Glide.Request(up: parts.first == "up", speed: speed), place))
+                return nil
             }
             Actions.scroll(parts.first.map(String.init) ?? "down",
                            pages: parts.count > 1 ? Int(parts[1]) ?? 1 : 1, over: place)
@@ -461,12 +604,7 @@ enum Instant {
         var t = task.lowercased(with: Locale(identifier: "tr_TR"))
             .trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
         func key(_ k: String) -> Action { Action(name: k) { _ = Actions.keys(k) } }
-        func scroll(_ d: String) -> Action {
-            Action(name: "scroll \(d)") { Actions.scroll(d, pages: 1, over: Picture.windowFrame()) }
-        }
         switch t {
-        case "aşağı kaydır", "aşağı in", "scroll down": return scroll("down")
-        case "yukarı kaydır", "yukarı çık", "scroll up": return scroll("up")
         case "yeni sekme", "yeni sekme aç", "new tab": return key("cmd+t")
         case "sekmeyi kapat", "close tab": return key("cmd+w")
         case "geri git", "go back": return key("cmd+[")
@@ -539,6 +677,7 @@ enum Instant {
 
 enum Picture {
     static func windowFrame() -> CGRect? {
+        if let place = option("--place")?.split(separator: ",").compactMap({ Double($0) }), place.count == 4 { return CGRect(x: place[0], y: place[1], width: place[2], height: place[3]) } // For tests.
         guard let pid = Screen.frontmost()?.pid else { return nil }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []

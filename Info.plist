@@ -10,5 +10,6 @@
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Otag sesli komutlarını dinler. Ses bu Mac'te yazıya çevrilir.</string>
+<key>NSCameraUsageDescription</key><string>Otag, gösterdiğin bir şeyi okumasını istediğinde kamerayı birkaç saniye açar.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Otag sesli komutlarını yazıya çevirir.</string>
 </dict></plist>

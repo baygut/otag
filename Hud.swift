@@ -17,17 +17,27 @@ final class Hud: NSObject {
         @Published var jobs = 0
         /// Newest first.
         @Published var cards: [Card] = []
+        /// Jobs that wait for a yes, oldest first.
+        @Published var approvals: [Job] = []
         /// Where a click is meant for Otag, by name, in window coordinates from the top left.
         var hot: [String: CGRect] = [:]
     }
 
     let model = Model()
+    let camera = Camera()
+    let carry = Carry()
     var onTyped: (String) -> Void = { _ in }
     var onClick: () -> Void = {}
     /// The user chose an option on a card; it counts as something they said.
     var onChoice: (String) -> Void = { _ in }
+    var onDecision: (Job, Bool) -> Void = { _, _ in }
     private var stage: GlassPanel!
     private var resting = Mood.muted
+    /// Something is being looked up: the orb goes on turning after "Bakıyorum".
+    private var isLooking = false
+    /// Since when the newest approval can be seen. A yes from before that was about something else.
+    private(set) var askedAt = Date.distantPast
+    private var calm: Mood { resting != .idle ? resting : !model.approvals.isEmpty ? .question : isLooking ? .working : .idle }
     private var clear: DispatchWorkItem?
     private var lastLevel = Date.distantPast
     private var watchers: [Any] = []
@@ -36,11 +46,11 @@ final class Hud: NSObject {
     override init() {
         super.init()
         stage = GlassPanel(.stage, clicks: false) {
-            StageView(model: model, click: { [weak self] in self?.onClick() }, send: { [weak self] in self?.typed($0) },
+            StageView(model: model, camera: camera, carry: carry, click: { [weak self] in self?.onClick() }, send: { [weak self] in self?.typed($0) },
                       close: { [weak self] in self?.close($0) }, choose: { [weak self] card, line in
                           self?.close(card.id)
                           self?.onChoice(line)
-                      })
+                      }, decide: { [weak self] in self?.onDecision($0, $1) })
         }
         stage.orderFrontRegardless()
         // The stage covers a part of the user's screen. It takes the mouse only over something of its own.
@@ -52,7 +62,7 @@ final class Hud: NSObject {
     private func followMouse() {
         let p = NSEvent.mouseLocation, f = stage.frame
         let at = CGPoint(x: p.x - f.minX, y: f.maxY - p.y)
-        let mine = f.contains(p) && model.hot.values.contains { $0.contains(at) }
+        let mine = carry.isCarried || f.contains(p) && model.hot.values.contains { $0.contains(at) }
         if stage.ignoresMouseEvents == mine {
             stage.ignoresMouseEvents = !mine
             if option("--store") != nil { print("mouse: \(mine ? "Otag" : "the app behind")") } // For tests.
@@ -73,14 +83,26 @@ final class Hud: NSObject {
         }
     }
 
+    /// What the jobs in the background need from the orb.
+    func follow(looking: Bool, approvals: [Job]) {
+        let same = approvals.map(\.id) == model.approvals.map(\.id)
+        guard looking != isLooking || !same else { return }
+        isLooking = looking
+        withAnimation(.spring(duration: 0.45, bounce: 0.2)) {
+            if !same { model.approvals = approvals; askedAt = Date() }
+            if model.text.isEmpty && model.step.isEmpty && model.mood != .working || !looking && model.text.isEmpty && model.step.isEmpty { model.mood = calm }
+        }
+        followMouse()
+    }
+
     func setResting(_ mood: Mood) {
         resting = mood
-        if model.text.isEmpty && model.step.isEmpty { model.mood = mood }
+        if model.text.isEmpty && model.step.isEmpty { model.mood = calm }
         if mood == .muted { model.level = 0 }
     }
 
     /// Something is being heard. The words themselves are not shown.
-    func listening() { if model.mood != .question && model.mood != .working { model.mood = resting } }
+    func listening() { if model.mood != .question && model.mood != .working { model.mood = calm } }
 
     private func change(_ text: String, _ step: String, _ mood: Mood) {
         withAnimation(.spring(duration: 0.45, bounce: 0.22)) {
@@ -90,22 +112,15 @@ final class Hud: NSObject {
         }
     }
 
+    /// The orb itself shows the thinking; words come only with a step that says more.
     func working(_ step: String = "") {
         clear?.cancel()
         change("", step, .working)
-        guard step.isEmpty else { return }
-        // Quick answers need no words; after a moment say that it is being thought about.
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.model.mood == .working else { return }
-            self.change("", L("Düşünüyorum", "Thinking"), .working)
-        }
-        clear = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: item)
     }
 
     func say(_ text: String, _ mood: Mood = .idle, for seconds: Double? = nil) {
         clear?.cancel()
-        change(text, "", mood == .idle ? resting : mood)
+        change(text, "", mood == .idle ? calm : mood)
         // Time to notice it, plus time to read it.
         rest(after: seconds ?? (mood == .question ? 60 : min(25, 5 + Double(text.count) * 0.07)))
     }
@@ -119,7 +134,7 @@ final class Hud: NSObject {
             withAnimation(.smooth(duration: 0.5)) {
                 self.model.text = ""
                 self.model.step = ""
-                self.model.mood = self.resting
+                self.model.mood = self.calm
             }
         }
         clear = item
@@ -170,43 +185,66 @@ final class Hud: NSObject {
 
 private struct StageView: View {
     @ObservedObject var model: Hud.Model
+    @ObservedObject var camera: Camera
+    @ObservedObject var carry: Carry
     @ObservedObject private var settings = Settings.shared
     let click: () -> Void
     let send: (String) -> Void
     let close: (UUID) -> Void
     let choose: (Card, String) -> Void
+    let decide: (Job, Bool) -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 12) {
-                Orb(mood: model.mood, voice: { [model] in (model.level, model.tones) }, size: settings.orb)
-                    .overlay(alignment: .bottomTrailing) {
-                        if model.jobs > 0 {
-                            Text("\(model.jobs)").font(Type.body(10, .semibold)).foregroundStyle(Otag.ink)
-                                .frame(width: 17, height: 17).background(Circle().fill(Otag.peach)).offset(x: 9 - settings.orb * 0.08, y: 6 - settings.orb * 0.08)
-                                .transition(.scale)
-                        }
-                    }
-                    .padding(.top, 10).padding(.horizontal, 12)
-                    .contentShape(Rectangle()).onTapGesture(perform: click)
-                    .modifier(Hot(name: "mark", model: model))
-                    .help(L("Görevleri göster veya gizle", "Show or hide the jobs"))
-            GlassEffectContainer(spacing: 8) { VStack(spacing: 12) {
-                bubble
-                ForEach(model.cards) { card in
-                    CardView(card: card, close: { close(card.id) }, choose: { choose(card, $0) })
-                        .modifier(Hot(name: card.id.uuidString, model: model))
-                        .transition(.asymmetric(insertion: .scale(scale: 0.86, anchor: .top).combined(with: .opacity), removal: .scale(scale: 0.95).combined(with: .opacity)))
-                }
-            } }
-            Spacer(minLength: 0)
+        GeometryReader { space in
+            let area = space.size, half = 232.0
+            // Below the orb in the upper part of the screen, above it in the lower, and always all on the screen.
+            let up = carry.home.y > area.height * 0.55, x = min(area.width - half, max(half, carry.home.x))
+            let side: HorizontalAlignment = carry.home.x < half - 20 ? .leading : carry.home.x > area.width - half + 20 ? .trailing : .center
+            let gap = settings.orb / 2 + 12, room = up ? carry.home.y - gap : area.height - carry.home.y - gap
+            ZStack {
+                stack(up, side)
+                    .frame(width: 2 * half - 24, height: max(80, room), alignment: Alignment(horizontal: side, vertical: up ? .bottom : .top))
+                    .position(x: x, y: up ? max(80, room) / 2 : carry.home.y + gap + max(80, room) / 2)
+                    .opacity(carry.isCarried ? 0 : 1).scaleEffect(carry.isCarried ? 0.96 : 1).allowsHitTesting(!carry.isCarried)
+                OrbSpot(model: model, carry: carry, motion: carry.motion, size: settings.orb, click: click)
+            }
+            .onChange(of: [area.width, area.height, settings.orb], initial: true) { carry.fit(area, settings.orb) }
         }
-        .frame(maxWidth: .infinity)
-        .frame(width: GlassPanel.stageSize.width, height: GlassPanel.stageSize.height, alignment: .top)
         .coordinateSpace(name: "stage")
     }
 
-    @ViewBuilder private var bubble: some View {
+    /// What it says and lays out, the newest next to the orb.
+    private func stack(_ up: Bool, _ side: HorizontalAlignment) -> some View {
+        let from: UnitPoint = up ? .bottom : .top
+        return GlassEffectContainer(spacing: 8) {
+            VStack(alignment: side, spacing: 12) {
+                if !up { bubble(from) }
+                if !up { cameraCard(from) }
+                ForEach(up ? model.cards.reversed() : []) { cardView($0, from) }
+                ForEach(up ? model.approvals.prefix(2).reversed() : Array(model.approvals.prefix(2))) { job in
+                    ApprovalCard(job: job) { decide(job, $0) }.modifier(Hot(name: "approval\(job.id)", model: model)).transition(growing(from))
+                }
+                ForEach(up ? [] : model.cards) { cardView($0, from) }
+                if up { cameraCard(from) }
+                if up { bubble(from) }
+            }
+        }
+    }
+
+    private func growing(_ from: UnitPoint) -> AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.86, anchor: from).combined(with: .opacity), removal: .scale(scale: 0.95).combined(with: .opacity))
+    }
+
+    private func cardView(_ card: Card, _ from: UnitPoint) -> some View {
+        CardView(card: card, close: { close(card.id) }, choose: { choose(card, $0) }).modifier(Hot(name: card.id.uuidString, model: model)).transition(growing(from))
+    }
+
+    @ViewBuilder private func cameraCard(_ from: UnitPoint) -> some View {
+        if camera.isOpen { CameraCard(camera: camera).modifier(Hot(name: "camera", model: model)).transition(growing(from)) }
+    }
+
+    @ViewBuilder private func bubble(_ from: UnitPoint) -> some View {
         if model.typing {
             TextField(L("Ne yapayım?", "What shall I do?"), text: $model.draft)
                 .textFieldStyle(.plain).font(Type.body(15)).focused($focused)
@@ -216,19 +254,19 @@ private struct StageView: View {
                 .glassEffect(.regular, in: .capsule)
                 .modifier(Hot(name: "field", model: model))
                 .onAppear { focused = true }
-                .transition(.scale(scale: 0.8, anchor: .top).combined(with: .opacity))
+                .transition(.scale(scale: 0.8, anchor: from).combined(with: .opacity))
         } else if !model.text.isEmpty {
             Hug(most: 400) {
                 Text(model.text).font(Type.body(14, .medium)).lineSpacing(3).lineLimit(14).multilineTextAlignment(.leading)
             }
                 .padding(.horizontal, 20).padding(.vertical, 14)
                 .glassEffect(model.mood == .question ? .regular.tint(Otag.orange.opacity(0.32)) : .regular, in: .rect(cornerRadius: 24))
-                .transition(.scale(scale: 0.8, anchor: .top).combined(with: .opacity))
+                .transition(.scale(scale: 0.8, anchor: from).combined(with: .opacity))
         } else if !model.step.isEmpty {
             Hug(most: 280) { Text(model.step).font(Type.body(12, .medium)).lineLimit(1).contentTransition(.opacity) }
                 .padding(.horizontal, 14).padding(.vertical, 7)
                 .glassEffect(.regular, in: .capsule)
-                .transition(.scale(scale: 0.8, anchor: .top).combined(with: .opacity))
+                .transition(.scale(scale: 0.8, anchor: from).combined(with: .opacity))
         }
     }
 }
@@ -247,7 +285,7 @@ private struct Hug: Layout {
 }
 
 /// Reports where a view is, so that clicks there go to Otag and not to the app behind it.
-private struct Hot: ViewModifier {
+struct Hot: ViewModifier {
     let name: String
     let model: Hud.Model
 

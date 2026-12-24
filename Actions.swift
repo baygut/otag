@@ -37,6 +37,33 @@ enum Actions {
         return nil
     }
 
+    /// Takes hold of what is at one point and lets it go at another, at a hand's pace: apps only notice a drag
+    /// that starts slowly, passes over things and rests a moment before it ends.
+    static func drag(from a: CGPoint, to b: CGPoint) {
+        let before = CGEvent(source: nil)?.location
+        func send(_ type: CGEventType, _ p: CGPoint) {
+            let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            post(event)
+        }
+        send(.mouseMoved, a)
+        usleep(60_000)
+        send(.leftMouseDown, a)
+        usleep(160_000)
+        let length = max(1, hypot(b.x - a.x, b.y - a.y)), steps = 34
+        for i in 1...4 { send(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) / length * Double(i) * 2, y: a.y + (b.y - a.y) / length * Double(i) * 2)); usleep(18_000) }
+        for i in 1...steps {
+            let t = Double(i) / Double(steps), eased = t * t * (3 - 2 * t)
+            send(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased))
+            usleep(16_000)
+        }
+        for i in 0..<6 { send(.leftMouseDragged, CGPoint(x: b.x + (i % 2 == 0 ? 1 : 0), y: b.y)); usleep(40_000) }
+        send(.leftMouseDragged, b)
+        usleep(60_000)
+        send(.leftMouseUp, b)
+        if let before { usleep(120_000); point(to: before) }
+    }
+
     static func type(_ text: String) {
         // Key handlers such as Calculator's read only the first character of an event.
         let step = text.count <= 200 ? 1 : 16
@@ -99,6 +126,33 @@ enum Actions {
         return nil
     }
 
+    /// Puts a picture into the box that has the focus, the way every chat takes one: by pasting it. What the
+    /// user had copied comes back afterwards.
+    static func paste(picture png: Data) -> String? {
+        let board = NSPasteboard.general
+        let before = (board.pasteboardItems ?? []).map { item -> NSPasteboardItem in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        }
+        copy(picture: png)
+        let ours = board.changeCount
+        usleep(80_000)
+        if let problem = keys("cmd+v") { return problem }
+        // Web apps fetch it a moment later.
+        usleep(1_800_000)
+        if board.changeCount == ours { board.clearContents(); if !before.isEmpty { board.writeObjects(before) } }
+        return nil
+    }
+
+    static func copy(picture png: Data) {
+        let item = NSPasteboardItem()
+        item.setData(png, forType: .png)
+        if let tiff = NSBitmapImageRep(data: png)?.tiffRepresentation { item.setData(tiff, forType: .tiff) }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([item])
+    }
+
     static func scroll(_ direction: String, pages: Int, over frame: CGRect?) {
         // The wheel acts on whatever is under the pointer, so go there and come back.
         let before = CGEvent(source: nil)?.location
@@ -116,11 +170,31 @@ enum Actions {
             }
         }
         let sign: Int32 = direction == "up" ? 1 : -1
-        for _ in 0..<(max(1, min(pages, 10)) * 8) {
-            post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
-                         wheel1: sign * 60, wheel2: 0, wheel3: 0))
-            usleep(6_000)
+        // One soft move: quick at first, then settling, about a third of a second for a page.
+        let whole = Double(max(1, min(pages, 10)) * 480), steps = 22 + max(0, min(pages, 10) - 1) * 4
+        var sent = 0.0
+        for i in 1...steps {
+            let left = 1 - Double(i) / Double(steps), at = (whole * (1 - left * left * left)).rounded()
+            if at > sent { wheel(sign * Int32(at - sent)) }
+            sent = at
+            usleep(15_000)
         }
+    }
+
+    /// Turns the wheel by some points, over whatever is under the pointer.
+    static func wheel(_ points: Int32) {
+        post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: points, wheel2: 0, wheel3: 0))
+    }
+
+    static func point(to p: CGPoint) {
+        post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
+    }
+
+    static func isOurs(_ event: NSEvent) -> Bool {
+        // macOS joins quick scroll events and drops our mark. Fingers always come with a phase and a wheel
+        // moves in steps; ours has neither.
+        if event.type == .scrollWheel { return event.hasPreciseScrollingDeltas && event.phase.isEmpty && event.momentumPhase.isEmpty }
+        return event.cgEvent?.getIntegerValueField(.eventSourceUserData) == signature
     }
 
     /// Pauses or resumes whatever macOS shows as now playing, also in a background tab. This is a private

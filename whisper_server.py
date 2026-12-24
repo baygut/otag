@@ -12,10 +12,13 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 out = os.fdopen(os.dup(1), "w", buffering=1)
 os.dup2(2, 1)  # Library prints must not mix with the replies.
 
+import mlx.core as mx  # noqa: E402
 import mlx_whisper  # noqa: E402
 import numpy as np  # noqa: E402
 from mlx_whisper.tokenizer import get_tokenizer  # noqa: E402
 
+# Freed memory goes back to the Mac instead of waiting for the next sentence.
+mx.set_cache_limit(128 * 1024 * 1024)
 MODEL = "mlx-community/whisper-large-v3-turbo"
 # Whisper copies the style of its prompt: Turkish sentences that keep English terms in English.
 # Unclear sound can come out as a sentence from here, so never put close, delete or send in it.
@@ -28,7 +31,7 @@ PROMPT = (
     "Claude'u aç. Biraz aşağı in, yukarı çık. Yeni bir tab'da aç. "
     "Teams'i aç, ekibe mesaj yaz. Merge request'e comment ekle, pipeline fail olmuş, "
     "branch'i rebase edip push'la. Speech to text modülünü test et, deploy'u kontrol et, "
-    "Claude Code, GitHub, Chrome."
+    "Mouse'uma bak, cursor'uma bak, imlecime bak. Claude Code, GitHub, Chrome."
 )
 # Whisper invents these from silence; they come from its subtitle training data.
 INVENTED = ("altyazı m.k", "izlediğiniz için teşekkür", "abone ol", "altyazılar",

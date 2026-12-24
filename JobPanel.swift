@@ -18,13 +18,13 @@ struct JobPanel: View {
                 }
                 .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
                 .glassEffect(.regular, in: .capsule)
-                if jobs.all.isEmpty {
+                if jobs.listed.isEmpty {
                     Text(L("Henüz görev yok. \"Arka planda şunu yap\" de, sen işine devam et.", "No jobs yet. Say \"do this in the background\" and go on with your work."))
                         .font(Type.body(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                         .glassEffect(.regular, in: .rect(cornerRadius: 22))
                 }
-                ForEach(jobs.all.prefix(5)) { job in
+                ForEach(jobs.listed.prefix(5)) { job in
                     JobRow(job: job, jobs: jobs, open: { open(job) })
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -32,7 +32,7 @@ struct JobPanel: View {
         }
         .id(settings.language)
         .frame(width: 310)
-        .animation(.spring(duration: 0.4), value: jobs.all.count)
+        .animation(.spring(duration: 0.4), value: jobs.listed.count)
     }
 }
 
@@ -60,7 +60,6 @@ private struct JobRow: View {
                 .buttonStyle(OtagButton(kind: .round))
                 .help(job.isOpen ? L("Durdur", "Stop") : L("Kaldır", "Remove"))
             }
-            if let approval = job.approval { ApprovalView(approval: approval) { jobs.decide(job, $0) } }
             if !job.text.isEmpty {
                 Text(LocalizedStringKey(job.text.replacingOccurrences(of: "\n- ", with: "\n• ").replacingOccurrences(of: #"^- "#, with: "• ", options: .regularExpression))).font(Type.body(12)).lineSpacing(2).lineLimit(job.state == .question ? 8 : 5)
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.primary.opacity(0.9))
@@ -100,35 +99,6 @@ private struct JobRow: View {
     }
 
     private func time(_ s: TimeInterval) -> String { s < 60 ? "\(Int(s)) \(L("sn", "s"))" : "\(Int(s) / 60) \(L("dk", "min")) \(Int(s) % 60) \(L("sn", "s"))" }
-}
-
-/// Says exactly what would be done. Only a click decides: the open microphone could mishear a yes.
-struct ApprovalView: View {
-    let approval: Job.Approval
-    let decide: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(approval.service): \(approval.action)").font(Type.body(12, .semibold))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(approval.details, id: \.0) { key, value in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(key).font(Type.body(10, .medium)).foregroundStyle(.secondary)
-                            Text(verbatim: value).font(Type.body(12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: min(190, CGFloat(approval.details.reduce(0) { $0 + 34 + ($1.1.count / 38) * 15 })))
-            HStack(spacing: 8) {
-                Button(L("Vazgeç", "Cancel")) { decide(false) }.buttonStyle(OtagButton())
-                Button(L("Onayla", "Approve")) { decide(true) }.buttonStyle(OtagButton(kind: .main))
-            }
-            .font(Type.body(12, .semibold))
-        }
-    }
 }
 
 struct CopyButton: View {

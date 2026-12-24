@@ -6,11 +6,14 @@ final class Store: ObservableObject {
     struct Turn: Codable, Identifiable { var id = UUID(); var at = Date(); let user: String; let otag: String; var asked = false; var app: String?; var steps: [String]? }
     struct Saved: Codable, Identifiable { var id = UUID(); var at = Date(); var title: String; var text: String; var picture: String? }
     struct OldJob: Codable, Identifiable { var id = UUID(); var at = Date(); let title: String; let text: String; let ok: Bool; var seconds: Double?; var steps: [String]?; var instructions: String? }
-    private struct File: Codable { var turns: [Turn] = []; var saved: [Saved] = []; var jobs: [OldJob] = [] }
+    /// Something that stays true: what the user calls a place, a person or a habit, and what they mean by it.
+    struct Fact: Codable, Identifiable { var id = UUID(); var at = Date(); var name: String; var meaning: String }
+    private struct File: Codable { var turns: [Turn] = []; var saved: [Saved] = []; var jobs: [OldJob] = []; var facts: [Fact]? }
 
     @Published private(set) var turns: [Turn] = []
     @Published private(set) var saved: [Saved] = []
     @Published private(set) var jobs: [OldJob] = []
+    @Published private(set) var facts: [Fact] = []
 
     let folder: URL
     private var file: URL { folder.appendingPathComponent("memory.json") }
@@ -27,12 +30,23 @@ final class Store: ObservableObject {
             try? FileManager.default.moveItem(at: file, to: support.appendingPathComponent("memory-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
             return
         }
-        (turns, saved, jobs) = (old.turns, old.saved, old.jobs)
+        (turns, saved, jobs, facts) = (old.turns, old.saved, old.jobs, old.facts ?? [])
+        tell()
     }
 
     func add(user: String, otag: String, asked: Bool = false, app: String? = nil, steps: [String] = []) {
         turns.append(Turn(user: user, otag: otag, asked: asked, app: app, steps: steps))
+        tell()
         if turns.count > 300 { turns.removeFirst(turns.count - 300) }
+        write()
+    }
+
+    /// Puts an answer that came later in the place of "I am looking".
+    func answer(_ words: String, _ text: String, steps: [String]) {
+        if let i = turns.lastIndex(where: { $0.user == words }) {
+            let old = turns[i]
+            turns[i] = Turn(id: old.id, at: old.at, user: old.user, otag: text, app: nil, steps: steps)
+        } else { turns.append(Turn(user: words, otag: text, steps: steps)) }
         write()
     }
 
@@ -59,7 +73,49 @@ final class Store: ObservableObject {
         write()
     }
 
-    func forgetConversation() { turns = []; jobs = []; write() }
+    func forgetConversation() { turns = []; jobs = []; tell(); write() }
+
+    // MARK: - What stays true
+
+    /// The same name said again replaces what it meant.
+    func remember(_ name: String, _ meaning: String, id: UUID? = nil) {
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)), meaning = String(meaning.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
+        guard !name.isEmpty, !meaning.isEmpty else { return }
+        func plain(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "tr_TR")).filter { $0.isLetter || $0.isNumber } }
+        facts.removeAll { $0.id == id || plain($0.name) == plain(name) }
+        facts.insert(Fact(name: name, meaning: meaning), at: 0)
+        if facts.count > 200 { facts.removeLast(facts.count - 200) }
+        tell()
+        write()
+    }
+
+    /// A saved drawing by its name, or else the newest one.
+    func drawing(_ title: String) -> (title: String, png: Data)? {
+        let all = saved.filter { $0.picture != nil }
+        let one = all.first { !title.isEmpty && $0.title.range(of: title, options: [.caseInsensitive, .diacriticInsensitive]) != nil } ?? all.first
+        return one.flatMap { item in (try? Data(contentsOf: folder.appendingPathComponent(item.picture!))).map { (item.title, $0) } }
+    }
+
+    func forget(_ name: String) {
+        facts.removeAll { $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        tell()
+        write()
+    }
+
+    /// Questions it already asked, with the answers, so that it need not ask again.
+    private var answered: [String] {
+        zip(turns, turns.dropFirst()).filter { $0.asked && $1.at.timeIntervalSince($0.at) < 180 }
+            .suffix(15).map { "- You asked: \($0.otag.prefix(160)) They said: \($1.user.prefix(200))" }
+    }
+
+    /// Hands the knowledge to the models, which read it when they start.
+    private func tell() {
+        var text = ""
+        if !facts.isEmpty { text += "\n\nWhat you know about this user. Act on it and never ask for it:\n" + facts.map { "- \($0.name): \($0.meaning)" }.joined(separator: "\n") }
+        let old = answered
+        if !old.isEmpty { text += "\n\nThings you asked before and what they said. Do not ask the same again:\n" + old.joined(separator: "\n") }
+        Known.text = text
+    }
 
     func picture(_ item: Saved) -> NSImage? { item.picture.flatMap { NSImage(contentsOf: folder.appendingPathComponent($0)) } }
 
@@ -79,10 +135,20 @@ final class Store: ObservableObject {
 
     func writeNow() {
         writing?.cancel()
-        guard let data = try? JSONEncoder().encode(File(turns: turns, saved: saved, jobs: jobs)) else { return }
+        guard let data = try? JSONEncoder().encode(File(turns: turns, saved: saved, jobs: jobs, facts: facts)) else { return }
         do {
             try data.write(to: file, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         } catch { print("memory could not be written: \(error.localizedDescription)") }
+    }
+}
+
+/// The user's facts in the form the models read. Written on the main thread, read on any.
+enum Known {
+    private static let lock = NSLock()
+    private static var now = ""
+    static var text: String {
+        get { lock.withLock { now } }
+        set { lock.withLock { now = newValue } }
     }
 }

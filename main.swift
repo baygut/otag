@@ -21,7 +21,7 @@ final class App: NSObject, NSApplicationDelegate {
     lazy var store = Store()
     private lazy var home = HomeWindow { [unowned self] in
         AnyView(HomeView(store: self.store, jobs: self.jobs, hud: self.hud.model,
-                         toggle: { self.toggleMute() }, say: { self.submit($0, heard: false) }, open: { self.hud.show($0) }))
+                         renew: { self.renewBrain(); self.jobs.renew() }, toggle: { self.toggleMute() }, say: { self.submit($0, heard: false) }, open: { self.hud.show($0) }))
     }
     private var jobPanel: GlassPanel?
     private var backdrop: NSWindow?
@@ -29,6 +29,7 @@ final class App: NSObject, NSApplicationDelegate {
     private var renewal: DispatchWorkItem?
     /// What was done for the current words, for the window.
     private var steps: [String] = []
+    private var current = ""
     private var awake: NSObjectProtocol?
     private var jobWatch: AnyCancellable?
     let whisper = Whisper()
@@ -55,7 +56,10 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private static func points(_ words: String) -> Bool {
-        words.lowercased(with: Locale(identifier: "tr_TR")).split { !$0.isLetter }.contains { pointing.contains(String($0)) }
+        // "Şuna bak" is for the camera; for the pointer they say "cursor'uma bak".
+        if Camera.namesPointer(words) { return true }
+        if Camera.isMeant(words) { return false }
+        return words.lowercased(with: Locale(identifier: "tr_TR")).split { !$0.isLetter }.contains { pointing.contains(String($0)) }
     }
 
     init(agent: Agent) { self.agent = agent }
@@ -81,8 +85,13 @@ final class App: NSObject, NSApplicationDelegate {
             print(s.text + "\(s.elements.count) controls in \(Int(s.millis)) ms")
             exit(0)
         }
+        if !CommandLine.arguments.contains("--dump") { _ = store }
         do { try agent.brain.start() } catch { print("Cannot start claude: \(error)"); exit(1) }
         watchEscape()
+        Glide.shared.onEnd = { [weak self] why in
+            print("  glide ended: \(why)")
+            if why == .end { self?.hud.hint(L("Sayfanın ucuna geldim", "That is the end of the page")) }
+        }
 
         let tasks = CommandLine.arguments.indices.filter { CommandLine.arguments[$0] == "--task" }
             .map { CommandLine.arguments[$0 + 1] }
@@ -115,7 +124,7 @@ final class App: NSObject, NSApplicationDelegate {
         connectJobs()
         hud.onTyped = { [weak self] text in
             print("\n> \(text)")
-            self?.submit(text, heard: false)
+            if self?.decide(text) != true { self?.submit(text, heard: false) }
         }
         agent.step = { [weak self] words in DispatchQueue.main.async {
             self?.steps.append(words)
@@ -233,6 +242,18 @@ final class App: NSObject, NSApplicationDelegate {
             jobs.all.insert(job, at: 0)
         }
         showJobs(true)
+        if let kind = option("--ask") {
+            showJobs(false)
+            jobs.all = []
+            hud.rest()
+            let job = Job(id: 70, title: "Örnek")
+            job.state = .approval
+            job.approval = kind == "delete" ? Job.Approval(request: "", service: "Google Drive", action: "delete file", details: [("file_name", "Eski sunum taslağı.pdf"), ("id", "1xY7")], input: [:])
+                : kind == "mail" ? Job.Approval(request: "", service: "Gmail", action: "send message", details: [("body", "Merhaba,\n\nBu haftanın özeti ekte. Üç iş bitti, ikisi sürüyor. En büyük risk test ortamı, pazartesi netleşecek.\n\nİyi hafta sonları"), ("subject", "Haftalık özet"), ("to", "[\"ekip@example.com\",\"ali@example.com\"]")], input: [:])
+                : Job.Approval(request: "", service: "chat", action: "send message", details: [("text", "evet, onda görüşürüz"), ("to", "Ali")], input: [:])
+            jobs.all = [job]
+            return
+        }
         if let words = option("--words") { hud.say(words, for: 60); showJobs(false); return }
         hud.show(Card(kind: .text, title: "Tanıtım paragrafı", body: "Otag, Mac'inde sesle çalışan bir yardımcıdır. Sen işine devam ederken verdiğin görevleri arka planda yürütür ve sonucu önüne getirir."))
         if CommandLine.arguments.contains("--more") {
@@ -242,12 +263,13 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func listen(muted: Bool) {
-        let listener = Listener(locale: option("--locale") ?? Settings.speech, hints: Instant.appNames, whisper: whisper)
+        let listener = Listener(locale: option("--locale") ?? Settings.speech, hints: Instant.appNames + ["mouse", "cursor", "imleç", "mouse'uma bak", "cursor'uma bak", "şuna bak"], whisper: whisper)
         self.listener = listener
         listener.onPartial = { [weak self] words in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastWords = Date()
+                if self.busy == 0, Camera.isMeant(words) { self.hud.camera.getReady() }
                 if self.pointedAt == nil, App.points(words) { self.pointedAt = (App.mouse(), Date()) }
                 if self.busy > 0 { if App.isStop(words) { self.agent.stop() } } else {
                     self.hud.listening()
@@ -255,8 +277,10 @@ final class App: NSObject, NSApplicationDelegate {
             }
         }
         listener.onPause = { [weak self] in DispatchQueue.main.async { self?.hud.working() } }
-        listener.urgent = { Instant.mediaCommand(endingIn: $0) }
-        listener.isClear = { App.isStop($0) || Instant.match($0) != nil }
+        // While the page flows, a "dur" must not wait for a pause.
+        listener.urgent = { Glide.shared.isOn && Glide.word(endingIn: $0) != nil ? $0 : Instant.mediaCommand(endingIn: $0) }
+        listener.inHurry = { Glide.shared.isOn }
+        listener.isClear = { App.isStop($0) || Camera.isMeant($0) || Glide.request($0) != nil || Instant.match($0) != nil }
         listener.onUtterance = { [weak self] words, delay, other, unsure in
             DispatchQueue.main.async { self?.hear(words, delay, other, unsure) }
         }
@@ -306,6 +330,21 @@ final class App: NSObject, NSApplicationDelegate {
         // Only from this sentence: an older one may have been dropped without being used.
         let point = pointedAt.flatMap { -$0.at.timeIntervalSinceNow < 12 ? $0.spot : nil }
         pointedAt = nil
+        // It opened for words that turned out to mean something else.
+        if hud.camera.isAhead, !Camera.isMeant(words) { hud.camera.close() }
+        if hud.camera.isOpen {
+            let said = App.plain(words)
+            if App.isStop(words) || ["vazgeç", "hayır", "kapat", "cancel"].contains(said) { hud.camera.cancel(); return }
+        }
+        if decide(words, other: other, unsure: unsure, before: delay) { return }
+        // "yukarı" acted at once; the rest of "yukarı kaydır" comes a moment later.
+        if Glide.shared.isOn, Glide.shared.isRest(words) { return }
+        if Glide.shared.isOn, let word = Glide.word(endingIn: words) {
+            print("  glide: \(word)")
+            Glide.shared.apply(word)
+            return
+        }
+        if App.isStop(words), Glide.shared.justEnded, busy == 0 { hud.rest(); return }
         if App.isStop(words) {
             if busy > 0 { agent.stop(); return }
             // Nothing to stop here, so they mean what is playing.
@@ -325,13 +364,44 @@ final class App: NSObject, NSApplicationDelegate {
             hud.hint(action.name == "play" ? L("Devam ettirdim", "Playing") : L("Duraklattım", "Paused"))
             return
         }
-        if App.points(words) || point != nil { agent.pointer = point ?? App.mouse() }
+        if App.points(words) || (point != nil && !Camera.isMeant(words)) { agent.pointer = point ?? App.mouse() }
         submit(words, heard: true, other: other, unsure: unsure)
+    }
+
+    /// A yes or no to what waits under the orb.
+    private func decide(_ words: String, other: String? = nil, unsure: Bool = false, before: Double = 0) -> Bool {
+        let waiting = hud.model.approvals
+        guard !waiting.isEmpty else { return false }
+        guard let yes = Verdict.of(words, other: other, unsure: unsure) else {
+            // Nearly a yes. Say what is missing instead of guessing or keeping quiet.
+            guard Verdict.agrees(words) || Verdict.of(words) == true || other.map({ Verdict.of($0) == true }) == true else { return false }
+            print("  not a full yes")
+            hud.say(L("Onaylıyorsan \"onaylıyorum\" de ya da düğmeye bas.", "If that was a yes, say \"approve\" or use the button."), .question, for: 5)
+            return true
+        }
+        // The sentence must have begun after the card could be read.
+        let spoken = before + Double(words.count) * 0.06
+        guard -hud.askedAt.timeIntervalSinceNow - spoken > 0.6 else { print("  said before the approval was shown"); return true }
+        guard waiting.count == 1, let job = waiting.first else {
+            hud.hint(L("Birden fazla onay var, hangisi olduğunu düğmeyle seç.", "More than one approval is waiting. Pick it with its button."), .question)
+            return true
+        }
+        print("  by voice: \(yes ? "yes" : "no")")
+        jobs.decide(job, yes)
+        hud.hint(yes ? L("Onayladın, yapıyorum", "Approved, doing it") : L("Tamam, yapmıyorum", "All right, I will not"))
+        return true
     }
 
     private func submit(_ task: String, heard: Bool, other: String? = nil, unsure: Bool = false) {
         openQuestion = false
         Ink.shared.clearMarks()
+        // Whatever comes next needs a page that stands still.
+        Glide.shared.stop(.asked)
+        if busy == 0, let request = Glide.request(task) {
+            print("  glide: \(request.up ? "up" : "down") \(Int(request.speed))")
+            glide(request, Picture.windowFrame())
+            return
+        }
         hud.working()
         let note = (other.map { "Second recognizer: \($0)" } ?? "") + (unsure ? " Recognition was unsure." : "")
         if busy > 0 { agent.tell(note.isEmpty ? task : "\(task) (\(note))"); return }
@@ -341,8 +411,14 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func glide(_ request: Glide.Request, _ place: CGRect?) {
+        if !CommandLine.arguments.contains("--dry") { Glide.shared.start(request, over: place) }
+        hud.hint(L("Kayıyor. Durması için \"dur\" de.", "Scrolling. Say \"stop\" to stop."))
+    }
+
     private func perform(_ words: String, _ job: @escaping (Agent) -> Agent.Outcome?) {
         if busy == 0 { steps = [] }
+        current = words
         busy += 1
         work.async { [agent, weak self] in
             let outcome = job(agent)
@@ -392,23 +468,55 @@ final class App: NSObject, NSApplicationDelegate {
         hud.onClick = { [weak self] in self?.showJobs(self?.jobPanel == nil) }
         jobs.onNews = { [weak self] job in
             guard let self else { return }
+            // It shows by itself under the orb.
+            if job.state == .approval { return }
+            if job.isLookup {
+                print("looked up: \(job.text)")
+                self.store.answer(job.words, job.text, steps: job.trail)
+                // A task on the screen keeps its place there; then the answer goes on a card.
+                if self.busy > 0 { self.hud.show(Card(kind: .text, title: job.title, body: job.text)) } else {
+                    self.hud.say(job.state == .failed ? L("Bakamadım: \(job.text)", "I could not look it up: \(job.text)") : job.text, job.state == .question ? .question : job.state == .failed ? .problem : .idle)
+                }
+                return
+            }
             self.showJobs(true)
             guard self.busy == 0 else { return }
             switch job.state {
             case .done: self.hud.hint(L("\(job.title): bitti", "\(job.title): done"))
             case .failed: self.hud.hint(L("\(job.title): olmadı", "\(job.title): failed"), .problem)
-            case .approval: self.hud.say(L("\(job.title) onayını bekliyor", "\(job.title) needs your approval"), .question, for: 8)
             case .question: self.hud.say(job.text, .question)
             default: break
             }
         }
-        jobs.onEnd = { [weak self] job in self?.store.add(job, ok: job.state == .done) }
+        jobs.onEnd = { [weak self] job in if !job.isLookup { self?.store.add(job, ok: job.state == .done) } }
+        hud.carry.onRest = { [weak self] in if self?.jobPanel != nil { self?.showJobs(false); self?.showJobs(true) } }
+        hud.onDecision = { [weak self] in self?.jobs.decide($0, $1) }
         jobWatch = jobs.objectWillChange.sink { [weak self] in
-            DispatchQueue.main.async { self.map { $0.hud.model.jobs = $0.jobs.all.filter(\.isOpen).count } }
+            DispatchQueue.main.async { self.map { 
+                $0.hud.model.jobs = $0.jobs.listed.filter(\.isOpen).count
+                $0.hud.follow(looking: $0.jobs.all.contains { $0.isLookup && ($0.state == .starting || $0.state == .working) }, approvals: $0.jobs.all.filter { $0.approval != nil }.reversed())
+            } }
         }
         agent.jobs = { [weak self] in
             let text = DispatchQueue.main.sync { self?.jobs.summary ?? "" }
             return text.isEmpty ? "" : "Background jobs:\n\(text)\n"
+        }
+        agent.closeCamera = { [weak self] in DispatchQueue.main.async { self?.hud.camera.close() } }
+        agent.camera = { [weak self] hint in
+            let wait = DispatchSemaphore(value: 0)
+            var result = Camera.Result.cancelled
+            DispatchQueue.main.async {
+                guard let self else { wait.signal(); return }
+                self.hud.camera.look(hint) { result = $0; wait.signal() }
+            }
+            wait.wait()
+            return result
+        }
+        agent.drawing = { [weak self] title in
+            DispatchQueue.main.sync {
+                let found = title.isEmpty ? Ink.shared.picture().map { (title: L("Çizim", "Drawing"), png: $0) } ?? self?.store.drawing("") : self?.store.drawing(title)
+                return found.flatMap { one in Ink.onPaper(one.png).map { (one.title, $0) } }
+            }
         }
         agent.show = { [weak self] what in DispatchQueue.main.async { self?.put(what) } }
     }
@@ -418,6 +526,7 @@ final class App: NSObject, NSApplicationDelegate {
         case .job(let title, let instructions):
             jobs.start(title, instructions)
             showJobs(true)
+        case .check(let title, let instructions): jobs.start(title, instructions, lookup: true).words = current
         case .tell(let id, let text): if let job = jobs.all.first(where: { $0.id == id }) { jobs.answer(job, text) }
         case .stopJob(let id): if let job = jobs.all.first(where: { $0.id == id }) { jobs.stop(job) }
         case .card(let card):
@@ -431,7 +540,15 @@ final class App: NSObject, NSApplicationDelegate {
         case .saveDrawing(let title):
             store.save(title.isEmpty ? L("Çizim", "Drawing") : title, "", picture: Ink.shared.picture())
             print("  saved a drawing: \(title)")
+        case .remember(let name, let meaning):
+            store.remember(name, meaning)
+            steps.append(L("Aklıma yazdım: \(name)", "Remembered: \(name)"))
+            print("  remembered \(name): \(meaning)")
+        case .forget(let name):
+            store.forget(name)
+            print("  forgot \(name)")
         case .home: home.show()
+        case .glide(let request, let place): glide(request, place)
         }
     }
 
@@ -443,7 +560,9 @@ final class App: NSObject, NSApplicationDelegate {
             }
             jobPanel = nil
         } else if jobPanel == nil {
-            let panel = GlassPanel(.topRight(dx: 14, dy: 14), clicks: true) {
+            // On the other side when the orb and its answers are on the right.
+            let taken = hud.carry.home.x > GlassPanel.stageSize.width - 560 && hud.carry.home.y < GlassPanel.stageSize.height * 0.55
+            let panel = GlassPanel(taken ? .topLeft(dx: 14, dy: 14) : .topRight(dx: 14, dy: 14), clicks: true) {
                 JobPanel(jobs: jobs, close: { [weak self] in self?.showJobs(false) }, open: { [weak self] job in
                     self?.hud.show(Card(kind: .text, title: job.title, body: job.text))
                 })
@@ -528,12 +647,17 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func watchEscape() {
-        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [agent] event in
-            let ours = event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Actions.signature
-            if event.keyCode == 53 && !ours { agent.stop(); Ink.shared.clear() }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [agent, weak self] event in
+            guard !Actions.isOurs(event) else { return }
+            Glide.shared.stop(.user)
+            if event.keyCode == 53 { agent.stop(); Ink.shared.clear(); self?.hud.camera.cancel() }
         }
         // Once the user scrolls or clicks, a drawing no longer sits on what it points at.
-        NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { _ in Ink.shared.clearMarks() }
+        NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { event in
+            Ink.shared.clearMarks()
+            // The user's own wheel or click takes over.
+            if !Actions.isOurs(event) { Glide.shared.stop(.user) }
+        }
     }
 
     private func registerHotKey() {

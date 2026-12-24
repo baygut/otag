@@ -148,6 +148,31 @@ enum Screen {
         return parts.joined(separator: " ")
     }
 
+    /// Whether these words stand in a box to type in, and whether they stand anywhere else in the front
+    /// window. Tells a message that was sent from one that still waits in its box.
+    static func find(_ words: String, pid: pid_t) -> (box: Bool, page: Bool) {
+        func plain(_ s: String) -> String { String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init)) }
+        let key = String(plain(words).prefix(28)), start = DispatchTime.now()
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        guard !key.isEmpty, let window = copyElement(app, kAXFocusedWindowAttribute) ?? copyElement(app, kAXMainWindowAttribute) else { return (false, false) }
+        var queue = [window], next = 0, box = false, page = false
+        while next < queue.count, next < 9000, elapsed(start) < 1500, !(box && page) {
+            let node = queue[next]
+            next += 1
+            var raw: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(node, attributes, [], &raw) == .success, let values = raw as? [AnyObject], values.count == 10 else { continue }
+            let role = values[0] as? String ?? "", own = [values[1], values[2], values[3]].compactMap { $0 as? String }
+            if ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(role) {
+                if plain(own.joined(separator: " ") + " " + text(in: node)).contains(key) { box = true }
+                continue // What is inside the box is not on the page.
+            }
+            if own.contains(where: { plain($0).contains(key) }) { page = true }
+            if let children = values[7] as? [AXUIElement] { queue.append(contentsOf: children) }
+        }
+        return (box, page)
+    }
+
     /// The screen a control is on, without the menu bar and the Dock, in Accessibility coordinates.
     static func uncovered(at rect: CGRect) -> CGRect {
         let top = NSScreen.screens.first?.frame.maxY ?? 0

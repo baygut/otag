@@ -35,6 +35,20 @@ final class Whisper: @unchecked Sendable {
         let sure: Double
     }
 
+    private var lastUse = Date.distantPast
+
+    /// After a quiet time macOS has moved the model out of the way. Somebody begins to speak: bring it back
+    /// now, while they do.
+    func wakeUp() {
+        queue.async { [self] in
+            guard let input, -lastUse.timeIntervalSinceNow > 12 else { return }
+            lastUse = Date()
+            var line = [Float](repeating: 0, count: 4000).withUnsafeBytes { Data($0) }.base64EncodedData()
+            line.append(0x0A)
+            if (try? input.write(contentsOf: line)) != nil { _ = reply(within: 8) }
+        }
+    }
+
     /// nil means: use what macOS heard.
     func transcribe(_ samples: [Float]) async -> Result? {
         await withCheckedContinuation { done in
@@ -42,12 +56,13 @@ final class Whisper: @unchecked Sendable {
                 guard let input, samples.count > 3200 else { done.resume(returning: nil); return }
                 var line = samples.withUnsafeBytes { Data($0) }.base64EncodedData()
                 line.append(0x0A)
-                guard (try? input.write(contentsOf: line)) != nil, let answer = reply(within: 5) else {
+                guard (try? input.write(contentsOf: line)) != nil, let answer = reply(within: 12) else {
                     print("Whisper stopped answering; using macOS recognition")
                     shutDown()
                     done.resume(returning: nil)
                     return
                 }
+                lastUse = Date()
                 let text = answer["text"] as? String ?? ""
                 done.resume(returning: text.isEmpty ? nil : Result(text: text, sure: answer["sure"] as? Double ?? -9))
             }

@@ -39,11 +39,11 @@ final class GlassPanel: NSPanel {
     /// cut shows as a square.
     static let room: CGFloat = 48
 
-    /// `stage` is a fixed area below the menu bar, `topRight` fits its content.
-    enum Corner { case stage, topRight(dx: CGFloat, dy: CGFloat) }
+    /// `stage` is the whole screen below the menu bar, the others fit their content.
+    enum Corner { case stage, topRight(dx: CGFloat, dy: CGFloat), topLeft(dx: CGFloat, dy: CGFloat) }
     static var stageSize: CGSize {
         let area = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1400, height: 800)
-        return CGSize(width: 560, height: area.height)
+        return area
     }
 
     // macOS fades Liquid Glass, and drops its tint, in windows of apps that are not in front. Otag is never
@@ -70,7 +70,7 @@ final class GlassPanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         var view = AnyView(content().environment(\.colorScheme, .dark))
-        if case .topRight = corner {
+        if case .stage = corner {} else {
             view = AnyView(view.padding(GlassPanel.room).fixedSize().onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] in self?.fit($0) })
         }
         let host = NSHostingView(rootView: view)
@@ -115,6 +115,7 @@ final class GlassPanel: NSPanel {
         if case .topRight(let dx, let dy) = corner {
             origin = NSPoint(x: area.maxX - size.width - dx + GlassPanel.room, y: area.maxY - size.height - dy + GlassPanel.room)
         }
+        if case .topLeft(let dx, let dy) = corner { origin = NSPoint(x: area.minX + dx - GlassPanel.room, y: area.maxY - size.height - dy + GlassPanel.room) }
         setFrame(NSRect(origin: origin, size: size), display: true)
     }
 }

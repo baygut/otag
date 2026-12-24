@@ -6,7 +6,7 @@ enum Mood { case idle, working, question, muted, problem }
 /// Otag's orb: warm light in a ball of clear Liquid Glass. The light stays smaller than the glass, and the
 /// system bends it, and the screen behind it, at the rim. No shine or shadow is drawn here.
 ///
-/// It drifts while it waits, opens into five lights that follow the voice, splits in two and turns while it
+/// It drifts while it waits, opens into five lights that follow the voice, glows and fades like a lantern while it
 /// thinks, bows toward its question, and sinks when it does not listen.
 struct Orb: View {
     let mood: Mood
@@ -14,16 +14,44 @@ struct Orb: View {
     /// a voice does not make SwiftUI lay the window out again and again.
     var voice: () -> (level: Double, tones: [Double]) = { (0, []) }
     var size: CGFloat = 44
+    /// Its shape while it is moved. The light inside asks for it at each frame, as for the voice.
+    var drop = Drop()
+    var flow: () -> (lean: CGVector, drop: Drop) = { (.zero, Drop()) }
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack {
-            Lights(mood: mood, voice: voice, still: still).frame(width: size * 0.94, height: size * 0.94)
-            Color.clear.frame(width: size, height: size).glassEffect(.clear.interactive(), in: .circle)
+            Lights(mood: mood, voice: voice, still: still, flow: flow).frame(width: size * 0.94, height: size * 0.94)
+            // A turned or scaled view would swell the glass, so the glass gets the shape itself.
+            if drop.isRound { Color.clear.frame(width: size, height: size).glassEffect(.clear.interactive(), in: .circle) } else {
+                Color.clear.frame(width: size * Drop.room, height: size * Drop.room).glassEffect(.clear, in: drop)
+            }
         }
         .frame(width: size, height: size)
         .accessibilityElement()
         .accessibilityLabel(mood == .muted ? L("Otag dinlemiyor", "Otag is not listening") : mood == .working ? L("Otag düşünüyor", "Otag is thinking") : mood == .question ? L("Otag soruyor", "Otag is asking") : L("Otag dinliyor", "Otag is listening"))
+    }
+}
+
+/// A ball that moves: longer along its way, thinner across it, and drawn out to a tail behind.
+struct Drop: Shape, Equatable {
+    /// How much bigger than the ball its frame is, so that a long drop fits.
+    static let room: CGFloat = 1.6
+    var stretch = 0.0, angle = 0.0
+    var isRound: Bool { abs(stretch) < 0.012 }
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.width / Drop.room / 2, long = 1 + stretch, taper = max(0, stretch) * 0.85
+        let points = (0..<40).map { i -> CGPoint in
+            let t = Double(i) / 40 * 2 * .pi, x = r * long * cos(t), y = r / long * sin(t) * (1 + taper * cos(t))
+            return CGPoint(x: rect.midX + x * cos(angle) - y * sin(angle), y: rect.midY + x * sin(angle) + y * cos(angle))
+        }
+        var path = Path()
+        func middle(_ i: Int) -> CGPoint { let a = points[i % 40], b = points[(i + 1) % 40]; return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        path.move(to: middle(39))
+        for i in 0..<40 { path.addQuadCurve(to: middle(i), control: points[i]) }
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -32,10 +60,11 @@ private struct Lights: NSViewRepresentable {
     let mood: Mood
     let voice: () -> (level: Double, tones: [Double])
     let still: Bool
+    let flow: () -> (lean: CGVector, drop: Drop)
 
     func makeNSView(context: Context) -> LightsView { LightsView() }
     func updateNSView(_ view: LightsView, context: Context) {
-        (view.mood, view.voice, view.still) = (mood, voice, still)
+        (view.mood, view.voice, view.still, view.flow) = (mood, voice, still, flow)
         view.wake()
     }
 }
@@ -44,14 +73,19 @@ private final class LightsView: NSView {
     var mood = Mood.muted
     var voice: () -> (level: Double, tones: [Double]) = { (0, []) }
     var still = false
+    var flow: () -> (lean: CGVector, drop: Drop) = { (.zero, Drop()) }
+    private let glow = CALayer()
     private let motion = OrbMotion()
     private var link: CADisplayLink?
     private var fast = false
+    private var slosh = CGVector.zero
+    private var shape = CGAffineTransform.identity
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.masksToBounds = true
+        glow.masksToBounds = true
+        layer?.addSublayer(glow)
     }
     required init?(coder: NSCoder) { nil }
 
@@ -59,7 +93,12 @@ private final class LightsView: NSView {
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = bounds.width / 2
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glow.setAffineTransform(.identity)
+        glow.frame = bounds
+        glow.cornerRadius = bounds.width / 2
+        CATransaction.commit()
         wake()
     }
 
@@ -87,8 +126,12 @@ private final class LightsView: NSView {
         motion.step(link.timestamp, mood, sound.level, sound.tones, still: still)
         let quick = mood == .working || mood == .question || sound.level > 0.05 || motion.isChanging
         if quick != fast { pace(fast: quick) }
+        let (lean, drop) = flow(), moves = lean != .zero || !drop.isRound
+        slosh = lean
+        shape = drop.isRound ? .identity : CGAffineTransform(rotationAngle: -drop.angle).scaledBy(x: 1 + drop.stretch, y: 1 / (1 + drop.stretch)).rotated(by: drop.angle)
+        if moves, !fast { pace(fast: true) }
         draw()
-        if motion.asleep { link.isPaused = true }
+        if motion.asleep, !moves { link.isPaused = true }
     }
 
     private func draw() {
@@ -101,7 +144,7 @@ private final class LightsView: NSView {
         c.setBlendMode(.plusLighter)
         for light in motion.lights where light.shine > 0.01 && light.w > 0.01 {
             c.saveGState()
-            c.translateBy(x: 0.5 + light.x, y: 0.5 + light.y)
+            c.translateBy(x: 0.5 + light.x + slosh.dx, y: 0.5 + light.y + slosh.dy)
             c.scaleBy(x: 1, y: max(0.02, light.h / light.w))
             if let glow = CGGradient(colorSpace: space, colorComponents: colors(light.shine), locations: [0, 0.30, 0.62, 0.84, 1], count: 5) {
                 c.drawRadialGradient(glow, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: light.w / 2, options: [])
@@ -110,7 +153,8 @@ private final class LightsView: NSView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.contents = c.makeImage()
+        glow.contents = c.makeImage()
+        glow.setAffineTransform(shape)
         CATransaction.commit()
     }
 
@@ -180,10 +224,10 @@ final class OrbMotion {
         case .idle:
             l[0] = Light(x: sin(t * 0.62) * 0.13, y: sin(t * 1.24) * 0.07, w: 0.68, h: 0.68 + sin(t * 1.5) * 0.03, shine: 1)
         case .working:
-            for i in 0..<2 {
-                let a = t * 3.6 + Double(i) * .pi
-                l[i] = Light(x: cos(a) * 0.21, y: sin(a) * 0.21, w: 0.42, h: 0.42, shine: 1)
-            }
+            // A lantern: one light that slowly opens and closes, with a halo that follows.
+            let open = pow(0.5 - 0.5 * cos(t * 2.6), 1.4)
+            l[0] = Light(w: 0.34 + open * 0.52, h: 0.34 + open * 0.52, shine: 1)
+            l[1] = Light(w: 0.62 + open * 0.42, h: 0.62 + open * 0.42, shine: 0.30 + open * 0.25)
         case .question:
             let nod = 0.5 + 0.5 * sin(t * 3.6)
             l[0] = Light(y: 0.14 + nod * 0.10, w: 0.58, h: 0.52 - nod * 0.04, shine: 1)

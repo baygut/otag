@@ -48,10 +48,10 @@ private final class MainWindow: NSWindow {
 
 struct HomeView: View {
     enum Page: String, CaseIterable, Identifiable {
-        case flow, jobs, saved, services, settings
+        case flow, jobs, saved, known, services, settings
         var id: String { rawValue }
-        var title: String { self == .flow ? L("Akış", "Timeline") : self == .jobs ? L("Görevler", "Jobs") : self == .saved ? L("Kaydedilenler", "Saved") : self == .services ? L("Servisler", "Services") : L("Ayarlar", "Settings") }
-        var icon: String { self == .flow ? "text.line.first.and.arrowtriangle.forward" : self == .jobs ? "checklist" : self == .saved ? "bookmark" : self == .services ? "puzzlepiece.extension" : "slider.horizontal.3" }
+        var title: String { self == .flow ? L("Akış", "Timeline") : self == .jobs ? L("Görevler", "Jobs") : self == .saved ? L("Kaydedilenler", "Saved") : self == .known ? L("Bildiklerim", "What I know") : self == .services ? L("Servisler", "Services") : L("Ayarlar", "Settings") }
+        var icon: String { self == .flow ? "text.line.first.and.arrowtriangle.forward" : self == .jobs ? "checklist" : self == .saved ? "bookmark" : self == .known ? "brain" : self == .services ? "puzzlepiece.extension" : "slider.horizontal.3" }
     }
 
     @ObservedObject var store: Store
@@ -59,6 +59,7 @@ struct HomeView: View {
     @ObservedObject var hud: Hud.Model
     @StateObject private var services = Services()
     @ObservedObject private var settings = Settings.shared
+    let renew: () -> Void
     let toggle: () -> Void
     let say: (String) -> Void
     let open: (Card) -> Void
@@ -72,6 +73,7 @@ struct HomeView: View {
                 case .flow: FlowPage(store: store, jobs: jobs, say: say, open: open)
                 case .jobs: JobsPage(store: store, jobs: jobs, say: say)
                 case .saved: SavedPage(store: store, open: open)
+                case .known: KnownPage(store: store, renew: renew)
                 case .services: ServicesPage(services: services)
                 case .settings: SettingsPage(settings: settings)
                 }
@@ -87,7 +89,7 @@ struct HomeView: View {
         .onAppear { services.refresh() }
     }
 
-    private var waiting: Int { jobs.all.filter { $0.state == .approval || $0.state == .question }.count }
+    private var waiting: Int { jobs.listed.filter { $0.state == .approval || $0.state == .question }.count }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -147,8 +149,9 @@ struct HomeView: View {
     private func count(_ item: Page) -> Int? {
         switch item {
         case .flow, .settings: return nil
-        case .jobs: let n = waiting > 0 ? waiting : jobs.all.filter(\.isOpen).count; return n > 0 ? n : nil
+        case .jobs: let n = waiting > 0 ? waiting : jobs.listed.filter(\.isOpen).count; return n > 0 ? n : nil
         case .saved: return store.saved.isEmpty ? nil : store.saved.count
+        case .known: return store.facts.isEmpty ? nil : store.facts.count
         case .services: let n = services.items.filter(\.ready).count; return n > 0 ? n : nil
         }
     }
@@ -250,7 +253,7 @@ private struct FlowPage: View {
                             } message: { Text(L("Kaydettiklerin kalır.", "What you saved stays.")) }
                     }
                 }
-                ForEach(jobs.all.filter(\.isOpen)) { LiveRow(job: $0, jobs: jobs) }
+                ForEach(jobs.listed.filter(\.isOpen)) { LiveRow(job: $0, jobs: jobs) }
                 if days.isEmpty {
                     Nothing(icon: "waveform", title: L("Konuşmaya başla", "Start talking"), text: L("Söylediklerin, Otag'ın yaptıkları ve biten görevler burada saat saat durur. Kaldığın yeri buradan bulursun.", "What you said, what Otag did and the jobs it finished are kept here by the hour, so you can pick up where you left off."))
                 }
@@ -421,7 +424,6 @@ private struct LiveRow: View {
                 Spacer()
                 Button(L("Durdur", "Stop")) { jobs.stop(job) }.buttonStyle(OtagButton()).font(Type.body(12, .medium))
             }
-            if let approval = job.approval { ApprovalView(approval: approval) { jobs.decide(job, $0) } }
             if job.state == .question {
                 Text(tidy(job.text)).font(Type.body(13)).foregroundStyle(Tone.body)
                 TextField(L("Cevabın", "Your answer"), text: $reply).textFieldStyle(.plain).font(Type.body(13)).padding(.horizontal, 12).frame(height: 34)
@@ -443,7 +445,7 @@ private struct JobsPage: View {
     private var current: Store.OldJob? { store.jobs.first { $0.id == chosen } ?? store.jobs.first }
 
     var body: some View {
-        let open = jobs.all.filter(\.isOpen)
+        let open = jobs.listed.filter(\.isOpen)
         VStack(alignment: .leading, spacing: 0) {
             PageHead(title: L("Görevler", "Jobs"), line: open.isEmpty ? (store.jobs.isEmpty ? L("Şu an çalışan görev yok.", "No job is running.") : L("Şu an çalışan görev yok, \(store.jobs.count) tanesi bitti.", "No job is running, \(store.jobs.count) finished.")) : L("\(open.count) görev sürüyor.", some(open.count, "job") + " running.")) { EmptyView() }
             ForEach(open) { LiveRow(job: $0, jobs: jobs) }
@@ -571,10 +573,84 @@ private struct SavedTile: View {
         .buttonStyle(.plain).onHover { over = $0 }
         .contextMenu {
             Button(L("Aç", "Open")) { open(item) }
+            if let picture, let png = picture.tiffRepresentation.flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }).flatMap(Ink.onPaper) {
+                Button(L("Resmi kopyala", "Copy image")) { Actions.copy(picture: png) }
+            }
             if picture == nil { Button(L("Kopyala", "Copy")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.text, forType: .string) } }
             Divider()
             Button(L("Sil", "Delete"), role: .destructive) { remove(item) }
         }
+    }
+}
+
+// MARK: - What it knows
+
+private struct KnownPage: View {
+    @ObservedObject var store: Store
+    /// The models read the facts when they start.
+    let renew: () -> Void
+    @State private var name = ""
+    @State private var meaning = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageHead(title: L("Bildiklerim", "What I know"), line: L("Bir kez söylediğin takma adlar, yerler ve tercihler. Otag bunları tekrar sormaz.", "Names, places and preferences you told Otag once. It does not ask again.")) { EmptyView() }
+                HStack(spacing: 10) {
+                    field(L("Ne diyorsun", "What you call it"), $name).frame(width: 190)
+                    field(L("Ne demek, nerede", "What it means, where it is"), $meaning)
+                    Button(L("Ekle", "Add")) { add() }.buttonStyle(OtagButton(kind: .main)).font(Type.body(12, .semibold))
+                        .disabled(name.isEmpty || meaning.isEmpty).opacity(name.isEmpty || meaning.isEmpty ? 0.45 : 1)
+                }
+                .padding(.bottom, 14)
+                if store.facts.isEmpty {
+                    Nothing(icon: "brain", title: L("Henüz bir şey bilmiyorum", "Nothing yet"), text: L("Konuşurken kendiliğinden öğrenir. \"Master session dediğim, Claude'daki şu oturum\" demen yeterli.", "It learns as you talk. Just say \"by master session I mean this chat in Claude\"."))
+                }
+                ForEach(store.facts) { FactRow(fact: $0, store: store, renew: renew) }
+            }
+            .frame(maxWidth: 720, alignment: .leading).padding(.horizontal, 30).padding(.bottom, 34).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func add() {
+        guard !name.isEmpty, !meaning.isEmpty else { return }
+        store.remember(name, meaning)
+        (name, meaning) = ("", "")
+        renew()
+    }
+
+    private func field(_ hint: String, _ text: Binding<String>) -> some View {
+        TextField(hint, text: text).textFieldStyle(.plain).font(Type.body(13)).padding(.horizontal, 12).frame(height: 34).background(Tone.raised, in: .rect(cornerRadius: 9)).onSubmit(add)
+    }
+}
+
+private struct FactRow: View {
+    let fact: Store.Fact
+    let store: Store
+    let renew: () -> Void
+    @State private var draft: String?
+    @State private var over = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                Text(fact.name).font(Type.body(14, .semibold)).frame(width: 180, alignment: .leading)
+                if let draft {
+                    TextField("", text: Binding(get: { draft }, set: { self.draft = $0 }), axis: .vertical).textFieldStyle(.plain).font(Type.body(13)).padding(8).background(Tone.raised, in: .rect(cornerRadius: 8))
+                    Button(L("Kaydet", "Save")) { store.remember(fact.name, draft, id: fact.id); self.draft = nil; renew() }.buttonStyle(OtagButton(kind: .main)).font(Type.body(12, .semibold))
+                } else {
+                    Text(fact.meaning).font(Type.body(13)).foregroundStyle(Tone.body).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    HStack(spacing: 12) {
+                        Button(L("Düzelt", "Edit")) { draft = fact.meaning }
+                        Button(L("Unut", "Forget")) { store.forget(fact.name); renew() }
+                    }
+                    .buttonStyle(.plain).font(Type.body(12)).foregroundStyle(Tone.soft).opacity(over ? 1 : 0.55)
+                }
+            }
+            .padding(.vertical, 13)
+            Rectangle().fill(Tone.line).frame(height: 1)
+        }
+        .contentShape(Rectangle()).onHover { over = $0 }
     }
 }
 

@@ -21,6 +21,8 @@ final class Listener: @unchecked Sendable {
     var onLevel: (Double, [Double]) -> Void = { _, _ in }
     var urgent: (String) -> String? = { _ in nil }
     var onProblem: (String) -> Void = { _ in }
+    /// While the page flows, a lone "dur" must be known at once.
+    var inHurry: () -> Bool = { false }
 
     /// How long a pause ends a command. People stop to think in a long sentence, rarely in a short one.
     private static func pause(after words: String) -> Double {
@@ -29,7 +31,7 @@ final class Listener: @unchecked Sendable {
     private let whisper: Whisper
     private let locale: Locale
     private let hints: [String]
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let lock = NSLock()
     private var analyzer: SpeechAnalyzer?
     private var format: AVAudioFormat?
@@ -75,8 +77,7 @@ final class Listener: @unchecked Sendable {
         microphone.async { [self] in
             guard usesMicrophone else { return }
             if on {
-                engine.inputNode.removeTap(onBus: 0)
-                engine.stop()
+                letGo()
             } else {
                 do { try tap() } catch { onProblem("microphone lost: \(error.localizedDescription)") }
             }
@@ -91,11 +92,21 @@ final class Listener: @unchecked Sendable {
         microphone.sync {
             guard usesMicrophone else { return }
             usesMicrophone = false
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
+            letGo()
         }
         feed?.finish()
         Task { [analyzer] in await analyzer?.cancelAndFinishNow() }
+    }
+
+    /// Gives the sound back as it was. Echo cancellation puts the Mac's sound into the mode of a phone call, and
+    /// it stays there, narrow and from one side, for as long as the engine exists, even when it is stopped.
+    private func letGo() {
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        engine.stop()
+        if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
+        engine.reset()
+        engine = AVAudioEngine()
     }
 
     /// Starting and stopping the engine takes a moment and must not overlap.
@@ -137,11 +148,11 @@ final class Listener: @unchecked Sendable {
     }
 
     private func openMicrophone() throws {
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
-                                               queue: nil) { [weak self] _ in
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil,
+                                               queue: nil) { [weak self] note in
             // Headphones plugged in or out: the old tap has the wrong format.
             self?.microphone.async {
-                guard let self, !self.isMuted else { return }
+                guard let self, !self.isMuted, note.object as? AVAudioEngine === self.engine else { return }
                 do { try self.tap() } catch { self.onProblem("microphone lost: \(error.localizedDescription)") }
             }
         }
@@ -218,7 +229,10 @@ final class Listener: @unchecked Sendable {
                 if level > max(noise * 3, 0.004) {
                     lastLoud = Date()
                     // A little earlier than the first loud moment, or the first consonant is lost.
-                    if speechStart == nil { speechStart = max(0, samples.count - 6400) }
+                    if speechStart == nil {
+                        speechStart = max(0, samples.count - 6400)
+                        whisper.wakeUp()
+                    }
                 } else if -lastLoud.timeIntervalSinceNow > 3, (settled + live).isEmpty {
                     speechStart = nil // It was a noise, not words.
                 }
@@ -288,13 +302,39 @@ final class Listener: @unchecked Sendable {
         }
     }
 
+    /// Whisper is the better one, but after a quiet time, or on a busy Mac, it can take seconds to get going.
+    /// Then what macOS heard has to do.
+    private static func value(of task: Task<Whisper.Result?, Never>, within seconds: Double) async -> Whisper.Result? {
+        await withCheckedContinuation { (done: CheckedContinuation<Whisper.Result?, Never>) in
+            let lock = NSLock()
+            var isOver = false
+            func end(_ result: Whisper.Result?, late: Bool) {
+                guard lock.withLock({ defer { isOver = true }; return !isOver }) else { return }
+                if late { print("  whisper is late; going on with macOS") }
+                done.resume(returning: result)
+            }
+            Task { end(await task.value, late: false) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { end(nil, late: true) }
+        }
+    }
+
     /// Call with the lock held.
     private func transcribeSoFar() -> Task<Whisper.Result?, Never> {
         let sound = Array(samples[(speechStart ?? max(0, samples.count - 160_000))...])
         return Task { [whisper] in await whisper.transcribe(sound) }
     }
 
+    private var hurried = Date.distantPast
+
     private func checkPause() {
+        // macOS keeps a short word to itself until more follows, unless it is told that this was all.
+        if inHurry() {
+            let sound = lock.withLock { lastLoud }
+            if sound != hurried, -sound.timeIntervalSinceNow > 0.22 {
+                hurried = sound
+                Task { [analyzer] in try? await analyzer?.finalize(through: nil) }
+            }
+        }
         let done: (words: String, delay: Double, text: Task<Whisper.Result?, Never>)? = lock.withLock {
             let words = (settled + live).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty else { return nil }
@@ -323,7 +363,7 @@ final class Listener: @unchecked Sendable {
             onUtterance(done.words, done.delay, nil, false)
         } else {
             Task { [onUtterance] in
-                let better = await done.text.value
+                let better = await Listener.value(of: done.text, within: 1.0)
                 let delay = done.delay - ended.timeIntervalSinceNow
                 guard let better else { onUtterance(done.words, delay, nil, false); return }
                 print("  whisper \(better.sure): \(better.text) | macOS: \(done.words)")
