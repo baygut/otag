@@ -9,7 +9,8 @@ namespace Otag.Win;
 /// <summary>What is needed before Otag can work: the assistant's program with its sign-in, and a speech model.</summary>
 internal sealed class SetupWindow : Window
 {
-    private readonly IAssistant assistant;
+    private readonly IReadOnlyList<IAssistant> assistants;
+    private readonly Func<IAssistant> chosen;
     private readonly SpeechControl speech;
     private readonly Settings settings;
     private readonly Action onAssistantReady;
@@ -21,9 +22,9 @@ internal sealed class SetupWindow : Window
     private TextBlock? percent;
 
     /// <param name="onAssistantReady">The program is there and signed in, after it was not.</param>
-    public SetupWindow(IAssistant assistant, SpeechControl speech, Settings settings, AssistantState? state, Action onAssistantReady)
+    public SetupWindow(IReadOnlyList<IAssistant> assistants, Func<IAssistant> chosen, SpeechControl speech, Settings settings, AssistantState? state, Action onAssistantReady)
     {
-        (this.assistant, this.speech, this.settings, this.state, this.onAssistantReady) = (assistant, speech, settings, state, onAssistantReady);
+        (this.assistants, this.chosen, this.speech, this.settings, this.state, this.onAssistantReady) = (assistants, chosen, speech, settings, state, onAssistantReady);
         (Title, Width, SizeToContent, ResizeMode, Background, WindowStartupLocation) = ("Otag", 600, SizeToContent.Height, ResizeMode.CanMinimize, Theme.Ground, WindowStartupLocation.CenterScreen);
         Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Otag;component/Assets/Otag.ico"));
         Content = new Border { Child = rows, Padding = new(34, 26, 34, 30) };
@@ -44,8 +45,11 @@ internal sealed class SetupWindow : Window
     {
         isAsking = true;
         Build();
-        state = await assistant.CheckAsync();
-        isAsking = false;
+        var asked = chosen();
+        var found = await asked.CheckAsync();
+        // The other one was chosen meanwhile, which asks for itself.
+        if (!ReferenceEquals(asked, chosen())) return;
+        (state, isAsking) = (found, false);
         Build();
         if (state is { IsInstalled: true } and not { IsSignedIn: false }) onAssistantReady();
     });
@@ -58,11 +62,13 @@ internal sealed class SetupWindow : Window
         rows.Children.Add(Gap(Theme.Words(L("İki şey gerekiyor. Bittiğinde bu pencereyi kapatabilirsin.", "Two things are needed. You can close this window when they are done."), 13, color: Theme.Soft), 6, 8));
 
         // The assistant
+        var assistant = chosen();
         var isThere = state is { IsInstalled: true };
         var isReady = isThere && state!.IsSignedIn != false;
-        Title2(1, assistant.Program, isReady);
+        Title2(1, L("Claude ya da ChatGPT aboneliğin", "Your Claude or ChatGPT subscription"), isReady);
+        rows.Children.Add(Gap(Theme.Line(8, assistants.Select(a => Theme.Button(a.Name, () => { settings.Assistant = a.Id; state = null; Check(); }, a == assistant ? "Main" : "Plain"))), 10, 2));
         if (isAsking) Say(L("Bakıyorum.", "Checking."));
-        else if (isReady) Say(state!.IsSignedIn == true ? L("Kurulu ve giriş yapılmış.", "Installed and signed in.") : L("Kurulu. Giriş durumu öğrenilemedi.", "Installed. Whether it is signed in could not be found out."));
+        else if (isReady) Say(state!.IsSignedIn == true ? L($"{assistant.Program} kurulu ve giriş yapılmış.", $"{assistant.Program} is installed and signed in.") : L("Kurulu. Giriş durumu öğrenilemedi.", "Installed. Whether it is signed in could not be found out."));
         else if (isThere)
         {
             Say(L($"Kurulu ama giriş yapılmamış. PowerShell'i aç, şunu yaz ve tarayıcıda girişi tamamla: {assistant.SignInCommand}", $"Installed but not signed in. Open PowerShell, type this, and finish in the browser: {assistant.SignInCommand}"));

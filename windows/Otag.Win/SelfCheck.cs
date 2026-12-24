@@ -79,17 +79,20 @@ internal static class SelfCheck
             store.Add("Teams'i aç", "**Açtım.**", app: "Teams", steps: ["Teams açılıyor"]);
             store.Remember("ana kanal", "Teams'te Genel");
             store.Save("Not", "Bir metin");
-            var assistant = new Claude.ClaudeCode(place);
+            IReadOnlyList<IAssistant> assistants = [new Claude.ClaudeCode(place), new Codex.ChatGpt(place)];
+            var assistant = assistants[0];
             var speech = new SpeechControl(main, settings, place);
             var jobs = new Jobs(main, () => throw new NotSupportedException());
             var talk = new Conversation(main, new Pc(main), new Ink(), new NoWindows(), new GlideHands(), new CameraDevice(), assistant.CreateBrain(new("sonnet", "low", () => "")), jobs, store, settings);
-            var home = new HomeContext { Assistant = assistant, Talk = talk, Speech = speech, Renew = () => { }, Paper = p => p };
+            var home = new HomeContext { Assistants = assistants, Chosen = () => assistants.First(a => a.Id == (settings.Assistant ?? "claude")), Trouble = () => null, Talk = talk, Speech = speech, Renew = () => { }, Paper = p => p };
             foreach (var (name, page) in ((string, IPage)[])[("timeline", new FlowPage(home)), ("jobs", new JobsPage(home)), ("saved", new SavedPage(home)), ("known", new KnownPage(home)), ("services", new ServicesPage(home)), ("settings", new SettingsPage(home))])
                 Show($"home-{name}", () => { page.Refresh(); return new System.Windows.Controls.Border { Child = page.View, Width = 800, Height = 640, Background = Theme.Ground }; });
+            settings.Assistant = "chatgpt";
+            Show("home-settings-chatgpt", () => { var page = new SettingsPage(home); page.Refresh(); return new System.Windows.Controls.Border { Child = page.View, Width = 800, Height = 640, Background = Theme.Ground }; });
             new HomeWindow(home).Hide();
             var stage = new Stage(talk.Hud, talk.Camera, settings);
             stage.Close();
-            _ = new SetupWindow(assistant, speech, settings, new(false, null, ""), () => { });
+            _ = new SetupWindow(assistants, () => assistant, speech, settings, new(false, null, ""), () => { });
             _ = new JobsWindow(jobs, _ => { });
         });
 

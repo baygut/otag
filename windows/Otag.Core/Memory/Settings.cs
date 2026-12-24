@@ -12,7 +12,7 @@ public sealed class Settings
     private readonly string file;
     private readonly JsonObject kept;
 
-    public event Action? LanguageChanged, OrbChanged, ModelChanged, JobModelChanged, SpeechChanged;
+    public event Action? LanguageChanged, OrbChanged, AssistantChanged, ModelChanged, JobModelChanged, SpeechChanged;
 
     public Settings(string folder)
     {
@@ -40,12 +40,15 @@ public sealed class Settings
     /// <summary>A named place, or two parts of the screen's size.</summary>
     public string OrbPlace { get => Text("orb.place") ?? "Top"; set => Keep("orb.place", value); }
 
+    /// <summary>Whose subscription does the thinking, by its id. Null until the user has chosen. Each keeps its own models.</summary>
+    public string? Assistant { get => Text("assistant"); set { if (Keep("assistant", value)) AssistantChanged?.Invoke(); } }
+
     /// <summary>The model that listens and acts on the screen, and how much it thinks first.</summary>
-    public string Model(IAssistant a) => Pick(a, "model", a.Models);
-    public string Effort(IAssistant a) => Pick(a, "effort", a.Efforts);
+    public string Model(IAssistant a) => Pick(a, "model");
+    public string Effort(IAssistant a) => Fit(a, "effort", Model(a));
     /// <summary>The same for background jobs.</summary>
-    public string JobModel(IAssistant a) => Pick(a, "jobs.model", a.Models);
-    public string JobEffort(IAssistant a) => Pick(a, "jobs.effort", a.Efforts);
+    public string JobModel(IAssistant a) => Pick(a, "jobs.model");
+    public string JobEffort(IAssistant a) => Fit(a, "jobs.effort", JobModel(a));
 
     public void SetModel(IAssistant a, string id) { if (Keep($"{a.Id}.model", id)) ModelChanged?.Invoke(); }
     public void SetEffort(IAssistant a, string id) { if (Keep($"{a.Id}.effort", id)) ModelChanged?.Invoke(); }
@@ -66,10 +69,19 @@ public sealed class Settings
     /// <summary>For the models. The user may still speak another language, and is then answered in it.</summary>
     public string Prompt => $"The user's default language is {(Language == "tr" ? "Turkish" : "English")}. Write to them in it, unless they speak or ask for another.";
 
-    private string Pick(IAssistant a, string key, IReadOnlyList<Choice> choices)
+    /// <summary>One that the plan does not offer (any more) counts as not chosen. Empty when nothing is known yet.</summary>
+    private string Pick(IAssistant a, string key)
     {
-        var id = Text($"{a.Id}.{key}");
-        return choices.Any(c => c.Id == id) ? id! : (choices.FirstOrDefault(c => c.IsAdvised) ?? choices[0]).Id;
+        var (id, all) = (Text($"{a.Id}.{key}"), a.Models);
+        return all.Any(c => c.Id == id) ? id! : (all.FirstOrDefault(c => c.IsAdvised) ?? all.FirstOrDefault())?.Id ?? id ?? "";
+    }
+
+    /// <summary>Another level when the model does not have this one.</summary>
+    private string Fit(IAssistant a, string key, string model)
+    {
+        var id = Text($"{a.Id}.{key}") ?? "low";
+        var levels = a.Models.FirstOrDefault(m => m.Id == model)?.Efforts ?? [];
+        return levels.Count == 0 || levels.Contains(id) ? id : levels.Contains("low") ? "low" : levels[0];
     }
 
     private string? Text(string key) => kept[key] is JsonValue v && v.TryGetValue(out string? s) ? s : null;

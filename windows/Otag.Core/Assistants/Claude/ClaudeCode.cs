@@ -13,19 +13,22 @@ public sealed class ClaudeCode(string folder) : IAssistant
     public string SignInCommand => "claude auth login";
     public string ServicesPage => "https://claude.ai/settings/connectors";
 
+    public string ToName => L("Claude'a", "Claude");
+    public string About => L("Claude Code girişinle çalışır. Claude'a bağladığın servisler ve skill'ler arka plandaki görevlerde de çalışır.", "Runs on your Claude Code sign-in. The services and skills of your Claude also work in background jobs.");
+    public string Missing => L("Claude Code bulunamadı. code.claude.com adresinden kur ve giriş yap, ya da Ayarlar'da ChatGPT'yi seç.", "Claude Code was not found. Install it from code.claude.com and sign in, or choose ChatGPT in Settings.");
+    public string SignedOut => L($"Claude'a giriş yapılmamış. PowerShell'de {SignInCommand} yaz ve giriş yap.", $"You are not signed in to Claude. Run {SignInCommand} in PowerShell and sign in.");
+    public string ServicesNote => L("Claude hesabına bağladığın her servis burada da görünür. Eşitlemen gereken bir şey yok.", "Every service you connect to your Claude account shows up here too. There is nothing to sync.");
+    public string SkillsNote(int count) => L($"Claude klasöründeki {count} skill. Birini adıyla söylemen yeterli.", $"{Some(count, "skill")} from your Claude folder. Just say one by name.");
+    /// <summary>Its models and skills are always the same few, read when they are needed.</summary>
+    public event Action? Changed { add { } remove { } }
+
+    private static readonly string[] Levels = ["low", "medium", "high"];
     public IReadOnlyList<Choice> Models { get; } =
     [
-        new("haiku", "Haiku", () => L("En hızlısı. Kısa komutlar için iyi, çok adımlı işlerde daha çok yanılır.", "The fastest. Good for short commands, errs more on work with many steps.")),
-        new("sonnet", "Sonnet", () => L("Hız ve doğruluk dengeli. Önerilen.", "Balances speed and accuracy. Recommended."), true),
-        new("opus", "Opus", () => L("Daha dikkatli. Claude kullanım hakkını Sonnet'ten hızlı tüketir.", "More careful. Uses up your Claude limits faster than Sonnet.")),
-        new("fable", "Fable", () => L("En yeteneklisi, ama en geç başlayan ve kullanım hakkını en hızlı tüketen.", "The most capable, but the slowest to start and the fastest to use up your limits.")),
-    ];
-
-    public IReadOnlyList<Choice> Efforts { get; } =
-    [
-        new("low", "Low", () => L("En çabuk cevap.", "The quickest answers."), true),
-        new("medium", "Medium", () => L("Biraz bekletir, daha az yanılır.", "Takes a little longer, errs less.")),
-        new("high", "High", () => L("Zor işler için. Belirgin şekilde bekletir.", "For hard work. Noticeably slower.")),
+        new("haiku", "Haiku", () => L("En hızlısı. Kısa komutlar için iyi, çok adımlı işlerde daha çok yanılır.", "The fastest. Good for short commands, errs more on work with many steps."), Efforts: Levels),
+        new("sonnet", "Sonnet", () => L("Hız ve doğruluk dengeli. Önerilen.", "Balances speed and accuracy. Recommended."), true, Levels),
+        new("opus", "Opus", () => L("Daha dikkatli. Claude kullanım hakkını Sonnet'ten hızlı tüketir.", "More careful. Uses up your Claude limits faster than Sonnet."), Efforts: Levels),
+        new("fable", "Fable", () => L("En yeteneklisi, ama en geç başlayan ve kullanım hakkını en hızlı tüketen.", "The most capable, but the slowest to start and the fastest to use up your limits."), Efforts: Levels),
     ];
 
     private readonly ClaudeSkills skills = new(folder);
@@ -36,7 +39,7 @@ public sealed class ClaudeCode(string folder) : IAssistant
 
     public async Task<AssistantState> CheckAsync(CancellationToken cancel = default)
     {
-        if (ClaudeFinder.Find() is not { } file) return new(false, null, L("Claude Code bu bilgisayarda bulunamadı.", "Claude Code was not found on this PC."));
+        if (ClaudeFinder.Find() is not { } file) return new(false, null, Missing);
         Log.Write($"Claude Code is at {file}");
         var text = await LineProcess.Output(file, ["auth", "status"], TimeSpan.FromSeconds(20), cancel);
         // Only the yes or no is read; the rest of the answer is about the account.
@@ -47,7 +50,7 @@ public sealed class ClaudeCode(string folder) : IAssistant
             if (answer.RootElement.TryGetProperty("loggedIn", out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False) signedIn = value.GetBoolean();
         }
         catch (JsonException) { Log.Write("Claude Code did not say whether it is signed in"); }
-        return new(true, signedIn, signedIn == false ? L("Claude Code kurulu ama giriş yapılmamış.", "Claude Code is installed but not signed in.") : "");
+        return new(true, signedIn, signedIn == false ? SignedOut : "");
     }
 
     public async Task<IReadOnlyList<Service>> ServicesAsync(CancellationToken cancel = default)
@@ -69,16 +72,14 @@ public sealed class ClaudeCode(string folder) : IAssistant
         return [.. found.OrderBy(s => s.IsReady ? 0 : 1).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)];
     }
 
-    public IBrain CreateBrain(Setup setup) => new ClaudeBrain(setup, folder);
-    public IWorker StartWorker(Setup setup) => new ClaudeWorker(setup, folder, skills);
+    public IBrain CreateBrain(Setup setup) => new ClaudeBrain(setup, folder, this);
+    public IWorker StartWorker(Setup setup) => new ClaudeWorker(setup, folder, skills, this);
 }
 
 /// <summary>Finds the program. An app started from the Start menu may not know a PATH that was changed a minute ago.</summary>
 public static class ClaudeFinder
 {
     public static string? Find() => Places().FirstOrDefault(File.Exists);
-
-    public static string FindOrThrow() => Find() ?? throw new FileNotFoundException(L("Claude Code bulunamadı.", "Claude Code was not found."));
 
     private static IEnumerable<string> Places()
     {

@@ -82,10 +82,10 @@ public sealed class Conversation : IAgentHost
     }
 
     /// <summary>
-    /// Starts the model again with the settings of now, once the running task is over. Waits a moment, as people try
+    /// Starts the assistant again with the choices of now, once the running task is over. Waits a moment, as people try
     /// a few choices in a row.
     /// </summary>
-    public void RenewBrain(string model, string effort)
+    public void RenewBrain(Action<string?> ready)
     {
         renewal?.Dispose();
         renewal = main.After(0.8, () =>
@@ -93,10 +93,10 @@ public sealed class Conversation : IAgentHost
             var earlier = Store.Earlier;
             Enqueue(() =>
             {
-                (brain.Model, brain.Effort) = (model, effort);
-                brain.Restart();
-                Agent.WarmUp(earlier);
-                Log.Write($"ready ({model}, {effort})");
+                string? problem;
+                try { brain.Restart(); Agent.WarmUp(earlier); problem = Agent.WarmUpProblem; }
+                catch (Exception error) { Log.Error("starting the assistant again", error); problem = error.Message; }
+                main.Post(() => ready(problem));
             });
         });
     }

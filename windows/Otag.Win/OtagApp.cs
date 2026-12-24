@@ -13,7 +13,9 @@ internal sealed class OtagApp : IWindows
     private readonly WpfMain main;
     private readonly Settings settings;
     private readonly Store store;
-    private readonly IAssistant assistant;
+    /// <summary>Whose subscriptions Otag can work with. The first one that is there is used until the user chooses.</summary>
+    private readonly IReadOnlyList<IAssistant> assistants;
+    private IAssistant standard;
     private readonly Pc pc;
     private readonly Ink ink = new();
     private readonly CameraDevice eye = new();
@@ -40,11 +42,12 @@ internal sealed class OtagApp : IWindows
         main = new WpfMain(Application.Current.Dispatcher);
         settings = new Settings(Folder);
         store = new Store(Folder, main);
-        assistant = new Claude.ClaudeCode(Folder);
+        assistants = [new Claude.ClaudeCode(Folder), new Codex.ChatGpt(Folder)];
+        standard = assistants[0];
         pc = new Pc(main);
         speech = new SpeechControl(main, settings, Folder) { OnReady = SpeechIsReady };
-        jobs = new Jobs(main, () => assistant.StartWorker(new(settings.JobModel(assistant), settings.JobEffort(assistant), () => Prompts.Job(settings, store))));
-        brain = assistant.CreateBrain(new(settings.Model(assistant), settings.Effort(assistant), () => Prompts.Brain(settings, store, assistant)));
+        jobs = new Jobs(main, () => { var a = Chosen; return a.StartWorker(new(settings.JobModel(a), settings.JobEffort(a), () => Prompts.Job(settings, store, a.Id))); });
+        brain = new AnyBrain(() => Chosen, a => new(settings.Model(a), settings.Effort(a), () => Prompts.Brain(settings, store, a)));
         talk = new Conversation(main, pc, ink, this, new GlideHands(), eye, brain, jobs, store, settings) { OnCannotListen = ShowSetup };
         stage = new Stage(talk.Hud, talk.Camera, settings)
         {
@@ -72,6 +75,7 @@ internal sealed class OtagApp : IWindows
         watch.OnEscape = () => main.Post(talk.Escape);
         watch.OnTouch = isKey => main.Post(() => talk.Touched(isKey));
         settings.OrbChanged += stage.Fit;
+        settings.AssistantChanged += () => { Trouble = null; Renew(); jobs.Renew(); };
         settings.ModelChanged += Renew;
         settings.JobModelChanged += jobs.Renew;
         settings.LanguageChanged += () => { tray?.Build(); stage.Fit(); Renew(); jobs.Renew(); speech.Begin(); };
@@ -86,7 +90,19 @@ internal sealed class OtagApp : IWindows
         });
     }
 
-    private void Renew() => talk.RenewBrain(settings.Model(assistant), settings.Effort(assistant));
+    private IAssistant Chosen => assistants.FirstOrDefault(a => a.Id == settings.Assistant) ?? standard;
+    /// <summary>What keeps the assistant from working, in words for the user.</summary>
+    public string? Trouble { get; private set; }
+
+    /// <summary>Before the first start there is nothing to renew.</summary>
+    private void Renew() { if (isStarted) talk.RenewBrain(Ready); else StartAssistant(); }
+
+    private void Ready(string? problem)
+    {
+        Log.Write(problem is null ? $"ready ({Chosen.Name}, {brain.Model}, {brain.Effort})" : $"{Chosen.Name} did not start: {problem}");
+        Trouble = problem;
+        if (problem is not null) talk.Hud.Say(problem, Mood.Problem);
+    }
 
     private void Glide(object? sender, EventArgs e)
     {
@@ -111,8 +127,10 @@ internal sealed class OtagApp : IWindows
         talk.Listener = null; // Until speech is ready, a click on the orb explains what is missing.
         Guard.Later("looking for the assistant", async () =>
         {
-            var state = await assistant.CheckAsync();
-            Log.Write($"{assistant.Program}: installed {state.IsInstalled}, signed in {state.IsSignedIn?.ToString() ?? "unknown"}");
+            var state = await Chosen.CheckAsync();
+            // Nobody has chosen yet: take the other one when only that is there.
+            if (settings.Assistant is null && !state.IsInstalled && await assistants[1].CheckAsync() is { IsInstalled: true } other) (standard, state) = (assistants[1], other);
+            Log.Write($"{Chosen.Program}: installed {state.IsInstalled}, signed in {state.IsSignedIn?.ToString() ?? "unknown"}");
             var isReady = state is { IsInstalled: true } and not { IsSignedIn: false };
             if (isReady) StartAssistant();
             if (!isReady || speech.NeedsModel) ShowSetup(state);
@@ -127,13 +145,7 @@ internal sealed class OtagApp : IWindows
         if (isStarted) return;
         isStarted = true;
         jobs.Prepare();
-        talk.Begin(problem =>
-        {
-            Log.Write(problem is null ? $"ready ({brain.Model})" : $"the assistant did not start: {problem}");
-            if (problem is null) return;
-            isStarted = false;
-            talk.Hud.Say(L($"{assistant.Name} başlamadı: {problem}", $"{assistant.Name} did not start: {problem}"), Mood.Problem);
-        });
+        talk.Begin(Ready);
     }
 
     private void SpeechIsReady()
@@ -178,7 +190,7 @@ internal sealed class OtagApp : IWindows
 
     public void ShowHome()
     {
-        home ??= new HomeWindow(new HomeContext { Assistant = assistant, Talk = talk, Speech = speech, Renew = () => { Renew(); jobs.Renew(); }, Paper = ink.OnPaper });
+        home ??= new HomeWindow(new HomeContext { Assistants = assistants, Chosen = () => Chosen, Trouble = () => Trouble, Talk = talk, Speech = speech, Renew = () => { Renew(); jobs.Renew(); }, Paper = ink.OnPaper });
         home.Open();
     }
 
@@ -188,7 +200,7 @@ internal sealed class OtagApp : IWindows
     {
         if (setup is null)
         {
-            setup = new SetupWindow(assistant, speech, settings, state, StartAssistant);
+            setup = new SetupWindow(assistants, () => Chosen, speech, settings, state, () => { if (isStarted) Renew(); else StartAssistant(); });
             setup.Closed += (_, _) => setup = null;
             setup.Show();
         }

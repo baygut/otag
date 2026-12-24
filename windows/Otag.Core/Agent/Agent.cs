@@ -16,6 +16,9 @@ public sealed record Outcome(Outcome.Kinds Kind, string Text = "")
 /// </summary>
 public sealed partial class Agent(IBrain brain, IDesktop desktop, IAgentHost host)
 {
+    /// <summary>Whether a line begins with one of the commands.</summary>
+    public static bool IsCommand(string line) => line.Trim().Length > 0 && Verbs.Contains(Split(line).Item1);
+
     public static readonly HashSet<string> Verbs =
     [
         "click", "double", "right", "drag", "set", "type", "press", "pause", "play", "open", "url", "scroll", "glide", "wait", "look", "see", "camera",
@@ -73,7 +76,7 @@ public sealed partial class Agent(IBrain brain, IDesktop desktop, IAgentHost hos
             var reply = Brain.Next(TimeSpan.FromSeconds(60));
             if (!reply.IsEnd) continue;
             Log.Write(reply.Error is null ? $"warmed up ({Brain.Timing})" : $"warm-up failed: {reply.Error}");
-            WarmUpProblem = reply.Error;
+            WarmUpProblem = reply.Error is { } error ? Brain.Explain(error) : null;
             return;
         }
     }
@@ -102,7 +105,7 @@ public sealed partial class Agent(IBrain brain, IDesktop desktop, IAgentHost hos
                 Log.Write("no reply; starting a new connection");
                 host.Step(L("Bağlantı yenileniyor", "Reconnecting"));
                 try { Brain.Restart(); }
-                catch (Exception error) { Log.Error("restarting the assistant", error); return Problem(L("Yapay zeka başlatılamadı", "The assistant could not be started")); }
+                catch (Exception error) { Log.Error("restarting the assistant", error); return Problem(error.Message); }
                 // Steps may already have been done, so only a task that never got going is repeated.
                 if (attempt == 2 || acted || stopRequested) break;
             }
@@ -167,12 +170,12 @@ public sealed partial class Agent(IBrain brain, IDesktop desktop, IAgentHost hos
                 {
                     if (reply.Error is not { } error) { Report($"({Brain.Timing})"); break; }
                     Report($"model error: {error}");
-                    if (error == Reply.Silent || !Brain.IsConnection(error)) return Problem(error);
+                    if (error == Reply.Silent || !Brain.IsConnection(error)) return Problem(Brain.Explain(error));
                     // Nothing was done since the last message, so asking again repeats no action.
                     if (retries >= 3 || lineSeen || stopRequested)
                     {
                         var why = error.Contains("certificate", StringComparison.OrdinalIgnoreCase) ? L(" (güvenlik sertifikası doğrulanamadı)", " (its security certificate could not be verified)") : "";
-                        return Problem(L($"Yapay zekaya bağlanamadım{why}. İnternetini veya VPN'ini kontrol et.", $"I could not reach the assistant{why}. Check your internet or VPN."));
+                        return Problem(L($"{Brain.ToName} bağlanamadım{why}. İnternetini veya VPN'ini kontrol et.", $"I could not reach {Brain.ToName}{why}. Check your internet or VPN."));
                     }
                     retries++;
                     host.Step(L($"Bağlantı koptu, yeniden deniyorum ({retries})", $"Connection lost, trying again ({retries})"));

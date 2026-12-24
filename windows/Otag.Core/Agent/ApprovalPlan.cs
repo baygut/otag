@@ -45,6 +45,8 @@ public sealed class ApprovalPlan
             Sign = Signs.Share;
         }
         else if (Does("pay", "buy", "purchase", "transfer", "refund")) (Question, Sign, IsRisky) = (L("Ödeme yapılsın mı?", "Make this payment?"), Signs.Money, true);
+        else if (action == "command") Question = L("Bu komut çalışsın mı?", "Run this command?");
+        else if (action == "change files") Question = L("Bu dosyalar değişsin mi?", "Change these files?");
         else if (Does("merge"))
         {
             (Question, Yes, No) = (L("Birleştirilsin mi?", "Merge this?"), L("Birleştir", "Merge"), L("Birleştirme", "Don't merge"));
@@ -67,7 +69,7 @@ public sealed class ApprovalPlan
         "to" or "recipient" or "recipients" or "user" or "email" => L("Kime", "To"),
         "cc" => "Cc", "bcc" => "Bcc", "chat" => L("Sohbet", "Chat"), "channel" => L("Kanal", "Channel"), "subject" => L("Konu", "Subject"),
         "title" => L("Başlık", "Title"), "id" => L("Kimlik", "ID"), "amount" => L("Tutar", "Amount"), "file_name" or "filename" => L("Dosya", "File"),
-        "name" => L("Ad", "Name"),
+        "name" => L("Ad", "Name"), "reason" => L("Neden", "Reason"), "files" => L("Dosyalar", "Files"), "description" => L("Açıklama", "About"),
         _ => key.Length == 0 ? "" : char.ToUpperInvariant(key[0]) + key[1..].Replace('_', ' '),
     };
 }

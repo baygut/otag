@@ -1,33 +1,30 @@
-using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Otag.Claude;
 
 /// <summary>A Claude Code process that stays open for the conversation and may use no tools.</summary>
-public sealed class ClaudeBrain(Setup setup, string folder) : IBrain
+public sealed class ClaudeBrain(Setup setup, string folder, IAssistant owner) : IBrain
 {
     public string Model { get; set; } = setup.Model;
     public string Effort { get; set; } = setup.Effort;
-    public string Timing { get; private set; } = "";
+    public string Timing => replies.Timing;
+    public string ToName => owner.ToName;
+    public string Explain(string error) => owner.Explain(error);
 
     private readonly Papers papers = new(folder);
-    private readonly Lock gate = new();
-    private readonly SemaphoreSlim arrived = new(0);
-    private readonly Queue<Reply> replies = [];
+    private readonly Replies replies = new();
     private LineProcess? process;
-    private string partial = "", stopReason = "";
+    private string stopReason = "";
     private bool ended;
-    private long lastSign = Stopwatch.GetTimestamp(), sent = Stopwatch.GetTimestamp();
     private (string Text, byte[]? Jpeg) last = ("", null);
     /// <summary>Counts the processes, so that a reply from one that was given up cannot reach a later task.</summary>
-    private int generation;
+    private volatile int generation;
 
     public void Start()
     {
-        var mine = ++generation;
-        var file = ClaudeFinder.FindOrThrow();
+        var mine = Interlocked.Increment(ref generation);
+        var file = ClaudeFinder.Find() ?? throw new FileNotFoundException(owner.Missing);
         string[] arguments =
         [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
@@ -35,34 +32,27 @@ public sealed class ClaudeBrain(Setup setup, string folder) : IBrain
             "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
         ];
         process = new LineProcess("claude", file, arguments, line => { if (generation == mine) Read(line); },
-            () => { if (generation == mine) Add(Reply.End("claude exited")); }, ClaudeCode.Environment);
+            () => { if (generation == mine) replies.End("claude exited"); }, ClaudeCode.Environment);
     }
 
     public void Stop() { process?.Stop(); papers.Clear(); }
-    public void Dispose() { generation++; process?.Dispose(); papers.Clear(); }
+    public void Dispose() { Interlocked.Increment(ref generation); process?.Dispose(); papers.Clear(); }
 
     public void Restart()
     {
-        generation++;
+        Interlocked.Increment(ref generation);
         process?.Dispose();
-        lock (gate) replies.Clear();
-        (partial, stopReason, ended) = ("", "", false);
+        replies.Clear();
+        (stopReason, ended) = ("", false);
         Start();
     }
 
     public void Resend() => Send(last.Text, last.Jpeg);
 
-    public bool IsConnection(string error)
-    {
-        string[] signs = ["unable to connect", "certificate", "econn", "enotfound", "etimedout", "timed out", "socket", "network", "overloaded", "529", "503", "502"];
-        return signs.Any(s => error.Contains(s, StringComparison.OrdinalIgnoreCase));
-    }
-
     public void Send(string text, byte[]? jpeg = null)
     {
         last = (text, jpeg);
-        sent = lastSign = Stopwatch.GetTimestamp();
-        Timing = "reply";
+        replies.Begin();
         var content = new JsonArray();
         if (jpeg is not null)
             content.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/jpeg", ["data"] = Convert.ToBase64String(jpeg) } });
@@ -75,22 +65,12 @@ public sealed class ClaudeBrain(Setup setup, string folder) : IBrain
         ["type"] = "control_request", ["request_id"] = Guid.NewGuid().ToString(), ["request"] = new JsonObject { ["subtype"] = "interrupt" },
     }.ToJsonString());
 
-    public Reply Next(TimeSpan timeout)
-    {
-        while (true)
-        {
-            lock (gate) if (replies.TryDequeue(out var reply)) return reply;
-            if (Stopwatch.GetElapsedTime(Interlocked.Read(ref lastSign)) > timeout) return Reply.End(Reply.Silent);
-            arrived.Wait(500);
-        }
-    }
-
-    private void Add(Reply reply) { lock (gate) replies.Enqueue(reply); arrived.Release(); }
+    public Reply Next(TimeSpan timeout) => replies.Next(timeout);
 
     /// <summary>One line of the process's own protocol.</summary>
     internal void Read(string line)
     {
-        Interlocked.Exchange(ref lastSign, Stopwatch.GetTimestamp());
+        replies.Alive();
         papers.Clear();
         JsonDocument document;
         try { document = JsonDocument.Parse(line); } catch (JsonException) { return; }
@@ -103,9 +83,9 @@ public sealed class ClaudeBrain(Setup setup, string folder) : IBrain
                 case "result":
                     if (!ended)
                     {
-                        partial = "";
+                        replies.Drop();
                         var failed = all.TryGetProperty("is_error", out var bad) && bad.ValueKind == JsonValueKind.True;
-                        Add(Reply.End(failed ? all.Text("result") ?? "request failed" : null));
+                        replies.End(failed ? all.Text("result") ?? "request failed" : null);
                     }
                     ended = false;
                     break;
@@ -116,38 +96,20 @@ public sealed class ClaudeBrain(Setup setup, string folder) : IBrain
     private void ReadEvent(JsonElement e)
     {
         var kind = e.Text("type");
-        string At() => Since.Seconds(sent).ToString("0.00", CultureInfo.InvariantCulture) + "s";
-        if (kind == "message_start") Timing += " started " + At();
-        if (kind == "content_block_start" && e.TryGetProperty("content_block", out var block)) Timing += $", {block.Text("type")} {At()}";
+        if (kind == "message_start") replies.Mark("started");
+        if (kind == "content_block_start" && e.TryGetProperty("content_block", out var block)) replies.Mark(block.Text("type") ?? "block");
         if (e.TryGetProperty("delta", out var delta))
         {
-            if (delta.Text("type") == "text_delta")
-            {
-                partial += delta.Text("text");
-                while (partial.IndexOf('\n') is var end and >= 0) { Flush(partial[..end]); partial = partial[(end + 1)..]; }
-            }
+            if (delta.Text("type") == "text_delta") replies.Write(delta.Text("text") ?? "");
             else if (delta.Text("stop_reason") is { } reason) stopReason = reason;
         }
         // After "tool_use" the CLI goes on with another message, so the reply is not over yet.
         else if (kind == "message_stop" && stopReason != "tool_use")
         {
             // The CLI's own "result" comes later; the reply is already complete here.
-            Flush(partial);
-            partial = "";
+            replies.EndLine();
             ended = true;
-            Add(Reply.End());
+            replies.End();
         }
     }
-
-    private void Flush(string line)
-    {
-        var clean = line.Trim(' ', '\t', '\r');
-        if (clean.Length > 0 && !clean.StartsWith("```", StringComparison.Ordinal)) Add(Reply.Of(clean));
-    }
-}
-
-internal static class JsonReading
-{
-    public static string? Text(this JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

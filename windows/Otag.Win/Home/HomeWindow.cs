@@ -46,6 +46,8 @@ internal sealed class HomeWindow : Window
         app.ServicesChanged += Refresh;
         app.Speech.Changed += Refresh;
         app.Settings.LanguageChanged += Build;
+        app.Settings.AssistantChanged += () => { app.AskForServices(); Refresh(); };
+        foreach (var assistant in app.Assistants) assistant.Changed += () => Dispatcher.BeginInvoke(Refresh);
         Build();
         IsVisibleChanged += (_, _) => { if (IsVisible) { app.AskForServices(); RefreshNow(); } };
     }

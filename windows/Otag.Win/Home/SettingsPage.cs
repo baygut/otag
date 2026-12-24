@@ -21,12 +21,45 @@ internal sealed class SettingsPage : IPage
         Build();
     }
 
-    /// <summary>Only the state of the speech model changes by itself.</summary>
-    public void Refresh() => speech.Content = SpeechRow();
+    /// <summary>The state of the speech model changes by itself, and so do the models once the assistant has told them.</summary>
+    public void Refresh()
+    {
+        speech.Content = SpeechRow();
+        var now = $"{app.Assistant.Id} {app.Trouble()} {string.Join(',', app.Assistant.Models.Select(m => m.Id))}";
+        if (now != shownMind) FillMind();
+    }
+
+    private readonly StackPanel mind = new();
+    private string shownMind = "";
+
+    /// <summary>Whose subscription thinks, with which models, and how much.</summary>
+    private void FillMind()
+    {
+        var (s, a) = (app.Settings, app.Assistant);
+        shownMind = $"{a.Id} {app.Trouble()} {string.Join(',', a.Models.Select(m => m.Id))}";
+        mind.Children.Clear();
+        void Rule() => mind.Children.Add(new Rectangle { Height = 1, Fill = Theme.Rule });
+        void Title(string text) { var words = Theme.Words(text, 15, FontWeights.SemiBold); words.Margin = new(0, 26, 0, 8); mind.Children.Add(words); }
+        mind.Children.Add(MakeRow(L("Claude ya da ChatGPT", "Claude or ChatGPT"), a.About, Pick([.. app.Assistants.Select(x => (x.Id, x.Name))], a.Id, id => { s.Assistant = id; FillMind(); }), null));
+        if (app.Trouble() is { } trouble) mind.Children.Add(Theme.Words(trouble, 12.5, FontWeights.Medium, Theme.Orange));
+        Title(L("Konuşurken", "While you talk"));
+        Models(() => s.Model(a), id => s.SetModel(a, id), () => s.Effort(a), id => s.SetEffort(a, id));
+        Title(L("Arka plandaki görevler", "Background jobs"));
+        Models(() => s.JobModel(a), id => s.SetJobModel(a, id), () => s.JobEffort(a), id => s.SetJobEffort(a, id));
+
+        void Models(Func<string> model, Action<string> setModel, Func<string> effort, Action<string> setEffort)
+        {
+            var chosen = a.Models.FirstOrDefault(m => m.Id == model());
+            mind.Children.Add(MakeRow(L("Model", "Model"), chosen?.About() ?? L($"{a.ToName} soruluyor.", $"Asking {a.Name}."), Pick([.. a.Models.Select(m => (m.Id, m.Name))], model(), id => { setModel(id); FillMind(); }), null));
+            Rule();
+            // Only the levels that this model has.
+            mind.Children.Add(MakeRow(L("Düşünme", "Thinking"), Assistants.Effort(effort()).About, Pick([.. (chosen?.Efforts ?? []).Select(e => (e, Assistants.Effort(e).Name))], effort(), id => { setEffort(id); FillMind(); }), null));
+        }
+    }
 
     private void Build()
     {
-        var (s, a) = (app.Settings, app.Assistant);
+        var s = app.Settings;
         rows.Children.Clear();
         rows.Children.Add(HomeWindow.Head(L("Ayarlar", "Settings"), L("Değişiklikler hemen uygulanır.", "Changes take effect at once.")));
 
@@ -42,15 +75,9 @@ internal sealed class SettingsPage : IPage
         Row(L("Varsayılan dil", "Default language"), L("Seni bu dilde dinler, bu dilde cevap verir ve yazıları bu dilde gösterir. Türkçe konuşurken araya giren İngilizce terimleri de anlar.", "Otag listens, answers and shows its texts in this language."),
             Pick([("tr", "Türkçe"), ("en", "English")], s.Language, id => s.Language = id));
 
-        Group(L("Konuşurken", "While you talk"));
-        Choices(L("Model", "Model"), a.Models, () => s.Model(a), id => s.SetModel(a, id));
-        Line();
-        Choices(L("Düşünme", "Thinking"), a.Efforts, () => s.Effort(a), id => s.SetEffort(a, id));
-
-        Group(L("Arka plandaki görevler", "Background jobs"));
-        Choices(L("Model", "Model"), a.Models, () => s.JobModel(a), id => s.SetJobModel(a, id));
-        Line();
-        Choices(L("Düşünme", "Thinking"), a.Efforts, () => s.JobEffort(a), id => s.SetJobEffort(a, id));
+        Group(L("Abonelik", "Subscription"));
+        rows.Children.Add(mind);
+        FillMind();
 
         Group(L("Duyma", "Hearing"));
         speech.Content = SpeechRow();
@@ -90,19 +117,6 @@ internal sealed class SettingsPage : IPage
         return row;
     }
 
-    /// <summary>A choice whose explanation follows it.</summary>
-    private void Choices(string title, IReadOnlyList<Choice> choices, Func<string> now, Action<string> set)
-    {
-        var place = new ContentControl { Focusable = false };
-        void Fill()
-        {
-            var id = now();
-            place.Content = MakeRow(title, choices.FirstOrDefault(c => c.Id == id)?.About() ?? "", Pick([.. choices.Select(c => (c.Id, c.Name))], id, chosen => { set(chosen); Fill(); }), null);
-        }
-        Fill();
-        rows.Children.Add(place);
-    }
-
     private static CheckBox Switch(bool on, Action<bool> set)
     {
         var box = new CheckBox { Style = Theme.Style("Switch"), IsChecked = on };
@@ -110,8 +124,18 @@ internal sealed class SettingsPage : IPage
         return box;
     }
 
-    private static Border Pick(IReadOnlyList<(string Id, string Name)> choices, string now, Action<string> set)
+    /// <summary>Side by side as long as they fit; a plan with many models gets a menu.</summary>
+    private static FrameworkElement Pick(IReadOnlyList<(string Id, string Name)> choices, string now, Action<string> set)
     {
+        if (choices.Count == 0) return new Border();
+        if (choices.Count > 4)
+        {
+            var menu = new ComboBox { MinWidth = 150, FontFamily = Theme.Inter, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right };
+            foreach (var (_, name) in choices) menu.Items.Add(name);
+            menu.SelectedIndex = Math.Max(0, choices.ToList().FindIndex(c => c.Id == now));
+            menu.SelectionChanged += (_, _) => { if (menu.SelectedIndex >= 0) Guard.Run("a choice", () => set(choices[menu.SelectedIndex].Id)); };
+            return menu;
+        }
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         List<(string Id, Button Button)> all = [];
         void Mark(string id)

@@ -1,0 +1,4 @@
+- Be quick and take the shortest path.
+- Use one of the user's skills when the job matches it or names it.
+- The user has to approve every command and every change of a file, one by one. So use the tools of the services and web search wherever they can do it, and commands only when the job cannot be done without. A command has no internet access.
+- Never ask for an approval in words, and never stop because one is needed. Just call the tool that the job calls for: Otag itself then shows the user what it would do, with a button for yes and no, and the call waits for it.

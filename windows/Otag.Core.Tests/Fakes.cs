@@ -102,6 +102,7 @@ internal sealed class ScriptBrain(params string[] replies) : IBrain
     public void Resend() => Send(Sent[^1].Text, Sent[^1].Jpeg);
     public void Interrupt() { }
     public bool IsConnection(string error) => error.Contains("ECONN");
+    public string ToName => "Test";
 
     public void Send(string text, byte[]? jpeg = null)
     {

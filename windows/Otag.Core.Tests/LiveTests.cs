@@ -28,7 +28,8 @@ public class LiveTests
         var desktop = new FakeDesktop();
         var outcome = new Agent(brain, desktop, new QuietHost()).Run("Gönder düğmesine tıkla");
         Assert.Contains("press Gönder", desktop.Done);
-        Assert.Equal(Outcome.Kinds.Answer, outcome.Kind);
+        // The box is empty, so the model may just as well ask what to send.
+        Assert.True(outcome.Kind is Outcome.Kinds.Answer or Outcome.Kinds.Question, $"{outcome}");
         Assert.Contains("started", brain.Timing);
         brain.Restart();
         agent.WarmUp();
@@ -56,7 +57,7 @@ public class LiveTests
         File.WriteAllText(config, new JsonObject { ["mcpServers"] = new JsonObject { ["fake"] = new JsonObject { ["command"] = "python3", ["args"] = new JsonArray("-I", script, calls) } } }.ToJsonString());
         Environment.SetEnvironmentVariable("OTAG_MCP", config);
         using var main = new ThreadMain();
-        var jobs = new Jobs(main, () => new ClaudeWorker(new("haiku", "low", () => Prompts.Read("job.txt")), folder, new ClaudeSkills(folder, Path.Combine(folder, "none"))));
+        var jobs = new Jobs(main, () => new ClaudeWorker(new("haiku", "low", () => Prompts.JobAlone("claude")), folder, new ClaudeSkills(folder, Path.Combine(folder, "none")), new ClaudeCode(folder)));
         try
         {
             var job = main.Ask(() => jobs.Begin("Not", "Send the note 'merhaba dünya' with the sendNote tool of the fake server, exactly once. Then stop."));

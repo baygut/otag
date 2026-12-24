@@ -75,7 +75,7 @@ public class JobsTests
     [InlineData("WebSearch", true)]
     [InlineData("Bash", false)]
     [InlineData("PowerShell", false)]
-    public void OnlyNamesThatPlainlyReadAreLetThrough(string tool, bool reads) => Assert.Equal(reads, ClaudeWorker.OnlyReads(tool));
+    public void OnlyNamesThatPlainlyReadAreLetThrough(string tool, bool reads) => Assert.Equal(reads, ToolNames.OnlyReads(tool));
 
     [Theory]
     [InlineData("mcp__gmail__send_message"), InlineData("mcp__gmail__gmail_send"), InlineData("mcp__x__sendMail"), InlineData("mcp__x__batchDelete"), InlineData("mcp__pay_co__refund_order")]
@@ -84,7 +84,7 @@ public class JobsTests
     {
         var rules = System.Text.Json.JsonDocument.Parse(ClaudeWorker.Settings).RootElement.GetProperty("permissions").GetProperty("ask").EnumerateArray().Select(r => r.GetString()!);
         Assert.Contains(rules, r => System.Text.RegularExpressions.Regex.IsMatch(tool, "^" + System.Text.RegularExpressions.Regex.Escape(r).Replace("\\*", ".*") + "$"));
-        Assert.False(ClaudeWorker.OnlyReads(tool));
+        Assert.False(ToolNames.OnlyReads(tool));
     }
 
     [Fact]
@@ -115,7 +115,8 @@ public class JobsTests
     {
         var brain = Prompts.Read("brain.txt");
         foreach (var verb in Agent.Verbs) Assert.Contains(verb, brain);
-        foreach (var word in (string[])["cmd+", "macOS", "Accessibility", "\u2014"]) { Assert.DoesNotContain(word, brain); Assert.DoesNotContain(word, Prompts.Read("job.txt")); }
-        Assert.Contains("QUESTION:", Prompts.Read("job.txt"));
+        foreach (var text in (string[])[brain, Prompts.JobAlone("claude"), Prompts.JobAlone("chatgpt")])
+            foreach (var word in (string[])["cmd+", "macOS", "Accessibility", "\u2014", "{TOOLS}"]) Assert.DoesNotContain(word, text);
+        foreach (var assistant in (string[])["claude", "chatgpt"]) Assert.Contains("QUESTION:", Prompts.JobAlone(assistant));
     }
 }

@@ -38,14 +38,16 @@ public sealed class HudState(IMain main)
     /// <summary>What the jobs in the background need from the orb.</summary>
     public void Follow(int running, bool looking, IReadOnlyList<Job> approvals)
     {
-        var same = approvals.Select(j => j.Approval?.Request).SequenceEqual(shown);
+        // The numbers of two programs may be the same, so the job belongs to it.
+        List<string> now = [.. approvals.Select(j => $"{j.Id}/{j.Approval?.Request}")];
+        var same = now.SequenceEqual(shown);
         if (running == Running && looking == isLooking && same) return;
         (Running, isLooking) = (running, looking);
-        if (!same) { (Approvals, AskedAt) = ([.. approvals], main.Now); shown = [.. approvals.Select(j => j.Approval?.Request)]; }
+        if (!same) { (Approvals, AskedAt) = ([.. approvals], main.Now); shown = now; }
         if (IsQuiet && (Mood != Mood.Working || !looking)) Mood = Calm;
         Changed?.Invoke();
     }
-    private List<string?> shown = [];
+    private List<string> shown = [];
 
     public void SetResting(Mood mood)
     {

@@ -7,7 +7,9 @@ public static class Prompts
         $"{Read("brain.txt")}\n{settings.Prompt}{store.Known}\n\nThe user's skills, which jobs can use (name them in the instructions):\n"
         + string.Join('\n', assistant.Skills.Select(s => $"{s.Name}: {s.About}"));
 
-    public static string Job(Settings settings, Store store) => $"{Read("job.txt")}\n{settings.Prompt}{store.Known}";
+    /// <param name="assistant">Each has its own way to tools and approvals, told in a part of its own.</param>
+    public static string Job(Settings settings, Store store, string assistant) => $"{JobAlone(assistant)}\n{settings.Prompt}{store.Known}";
+    internal static string JobAlone(string assistant) => Read("job.txt").Replace("{TOOLS}\n", Read($"job-{assistant}.txt"));
 
     internal static string Read(string name)
     {

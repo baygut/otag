@@ -176,6 +176,37 @@ public class HearingTests
         Here.Until(() => mic.IsOpen, "opening again");
     }
 
+    // MARK: The process that runs the model
+
+    /// <summary>Stands in for the speech process: talks nonsense first, dies on the graphics card, and answers on the CPU.</summary>
+    private const string Server = """
+        import sys, json, base64, struct
+        if sys.argv[1] == "gpu": sys.exit(3)
+        print("ggml: some library talks here", flush=True)
+        print(json.dumps({"ready": True, "about": "test"}), flush=True)
+        for n, line in enumerate(sys.stdin):
+            if n == 1: sys.exit(1)
+            sound = base64.b64decode(line)
+            print(json.dumps({"text": "Işığı aç %d" % (len(sound) // 4), "sure": -0.1, "seconds": 0.01}, ensure_ascii=False).encode().decode("utf-8"), flush=True)
+        """;
+
+    [Fact]
+    public async Task SpeechFallsBackToTheCpuAndComesBackAfterAFault()
+    {
+        var script = Path.Combine(Here.Folder(), "server.py");
+        File.WriteAllText(script, Server);
+        if (await LineProcess.Output("python3", ["-c", "print(1)"], TimeSpan.FromSeconds(20)) is not { Length: > 0 }) return; // No Python here.
+        List<string> failed = [];
+        using var speech = new WhisperProcess(runtime => new("python3", ["-I", "-X", "utf8", script, runtime]), () => "") { OnRuntimeFailed = failed.Add };
+        Assert.True(await speech.Begin("gpu"));
+        Assert.Equal(["cpu"], failed);
+        Assert.Equal("test", speech.About);
+        Assert.Equal("Işığı aç 16000", (await speech.Recognize(new float[16000]))!.Text);
+        Assert.Null(await speech.Recognize(new float[16000])); // It died; it is started again meanwhile.
+        Assert.Equal("Işığı aç 8000", (await speech.Recognize(new float[8000]))!.Text);
+        Assert.Null(await speech.Recognize(new float[100]));
+    }
+
     // MARK: The model
 
     [Fact]

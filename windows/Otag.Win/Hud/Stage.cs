@@ -99,7 +99,7 @@ internal sealed class Stage
         if (camera.IsOpen) wanted.Add(("camera", () => eye = new CameraView(camera.Cancel)));
         else eye = null;
         foreach (var job in hud.Approvals.Take(2))
-            if (job.Approval is { } approval) wanted.Add((approval.Request, () => ApprovalView.Of(job, approval, yes => OnDecision(job, yes))));
+            if (job.Approval is { } approval) wanted.Add(($"{job.Id}/{approval.Request}", () => ApprovalView.Of(job, approval, yes => OnDecision(job, yes))));
         foreach (var card in hud.Cards) wanted.Add((card.Id, () => new CardView(card, () => hud.Close(card.Id), line => { hud.Close(card.Id); OnChoice(line); }, stack.TakeKeys)));
         var isNew = false;
         foreach (var gone in views.Keys.Where(k => !wanted.Any(w => w.Key.Equals(k))).ToList()) views.Remove(gone);
