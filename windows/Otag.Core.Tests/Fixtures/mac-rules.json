@@ -1,0 +1,1815 @@
+{
+ "markdown": [
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "Tamam, bitti."
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "Tamam, bitti.",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "Tamam, bitti."
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "**Bitti.** Üç iş var:"
+    ],
+    [
+     "item",
+     0,
+     "•",
+     "bir"
+    ],
+    [
+     "item",
+     0,
+     "•",
+     "iki devamı"
+    ],
+    [
+     "item",
+     2,
+     "•",
+     "iç içe"
+    ],
+    [
+     "item",
+     0,
+     "1.",
+     "ilk"
+    ],
+    [
+     "item",
+     0,
+     "2.",
+     "ikinci"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "Bitti.",
+      true,
+      false,
+      false,
+      ""
+     ],
+     [
+      " Üç iş var:",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "**Bitti.** Üç iş var:\n- bir\n- iki\n  devamı\n    - iç içe\n1. ilk\n2) ikinci"
+  },
+  {
+   "blocks": [
+    [
+     "heading",
+     1,
+     "Başlık"
+    ],
+    [
+     "heading",
+     2,
+     "Alt başlık"
+    ],
+    [
+     "paragraph",
+     "Metin *eğik* ve `kod` var."
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "Metin ",
+      false,
+      false,
+      false,
+      ""
+     ],
+     [
+      "eğik",
+      false,
+      true,
+      false,
+      ""
+     ],
+     [
+      " ve ",
+      false,
+      false,
+      false,
+      ""
+     ],
+     [
+      "kod",
+      false,
+      false,
+      true,
+      ""
+     ],
+     [
+      " var.",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "# Başlık\n## Alt başlık ##\nMetin *eğik* ve `kod` var."
+  },
+  {
+   "blocks": [
+    [
+     "item",
+     0,
+     "☐",
+     "yap"
+    ],
+    [
+     "item",
+     0,
+     "☑",
+     "yapıldı"
+    ],
+    [
+     "item",
+     0,
+     "•",
+     "yıldız"
+    ],
+    [
+     "item",
+     0,
+     "•",
+     "artı"
+    ],
+    [
+     "item",
+     0,
+     "•",
+     "nokta"
+    ]
+   ],
+   "isIn": true,
+   "runs": [],
+   "text": "- [ ] yap\n- [x] yapıldı\n* yıldız\n+ artı\n• nokta"
+  },
+  {
+   "blocks": [
+    [
+     "quote",
+     "alıntı"
+    ],
+    [
+     "rule"
+    ],
+    [
+     "paragraph",
+     "son"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "son",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "> alıntı\n\n---\n\nson"
+  },
+  {
+   "blocks": [
+    [
+     "code",
+     "let a = 1\n  b"
+    ],
+    [
+     "paragraph",
+     "sonra"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "sonra",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "```swift\nlet a = 1\n  b\n```\nsonra"
+  },
+  {
+   "blocks": [
+    [
+     "code",
+     "kesik"
+    ]
+   ],
+   "isIn": true,
+   "runs": [],
+   "text": "```\nkesik"
+  },
+  {
+   "blocks": [
+    [
+     "table",
+     [
+      [
+       "Ad",
+       "Fiyat"
+      ],
+      [
+       "A",
+       "10"
+      ],
+      [
+       "B",
+       "**6**"
+      ]
+     ]
+    ],
+    [
+     "paragraph",
+     "son"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "son",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "| Ad | Fiyat |\n|---|:---:|\n| A | 10 |\n| B | **6** |\nson"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "satır bir\nsatır iki"
+    ],
+    [
+     "paragraph",
+     "ikinci paragraf"
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "satır bir\nsatır iki",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ],
+    [
+     [
+      "ikinci paragraf",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "satır bir\nsatır iki\n\nikinci paragraf"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "Bak: https://example.com/a?b=c. Tamam"
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "Bak: ",
+      false,
+      false,
+      false,
+      ""
+     ],
+     [
+      "https://example.com/a?b=c",
+      false,
+      false,
+      false,
+      "https://example.com/a?b=c"
+     ],
+     [
+      ". Tamam",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "Bak: https://example.com/a?b=c. Tamam"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "[Site](https://example.com) ve [kötü](javascript:alert(1))"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "Site",
+      false,
+      false,
+      false,
+      "https://example.com"
+     ],
+     [
+      " ve ",
+      false,
+      false,
+      false,
+      ""
+     ],
+     [
+      "kötü",
+      false,
+      false,
+      false,
+      "javascript:alert(1)"
+     ]
+    ]
+   ],
+   "text": "[Site](https://example.com) ve [kötü](javascript:alert(1))"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "2 * 3 * 4 = 24"
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "2 * 3 * 4 = 24",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "2 * 3 * 4 = 24"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "a_file_name ve __kalın__ ve ***ikisi***"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "a_file_name ve ",
+      false,
+      false,
+      false,
+      ""
+     ],
+     [
+      "kalın",
+      true,
+      false,
+      false,
+      ""
+     ],
+     [
+      " ve ",
+      false,
+      false,
+      false,
+      ""
+     ],
+     [
+      "ikisi",
+      true,
+      true,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "a_file_name ve __kalın__ ve ***ikisi***"
+  },
+  {
+   "blocks": [
+    [
+     "item",
+     0,
+     "1.",
+     "bir"
+    ],
+    [
+     "item",
+     0,
+     "10.",
+     "on"
+    ],
+    [
+     "item",
+     0,
+     "100.",
+     "yüz"
+    ]
+   ],
+   "isIn": false,
+   "runs": [],
+   "text": "1. bir\n10. on\n100. yüz"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "#etiket değil\n####### yedi"
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "#etiket değil\n####### yedi",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "#etiket değil\n####### yedi"
+  },
+  {
+   "blocks": [
+    [
+     "rule"
+    ]
+   ],
+   "isIn": false,
+   "runs": [],
+   "text": "***"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "sekmeli"
+    ],
+    [
+     "item",
+     1,
+     "•",
+     "madde"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "sekmeli",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "\tsekmeli\n\t- madde"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "Normal metin | boru | var"
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "Normal metin | boru | var",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "Normal metin | boru | var"
+  },
+  {
+   "blocks": [
+    [
+     "item",
+     0,
+     "•",
+     "**Not:** açıklama `x*y`"
+    ]
+   ],
+   "isIn": true,
+   "runs": [],
+   "text": "* **Not:** açıklama `x*y`"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "**kalın _eğik_ içeride** son"
+    ]
+   ],
+   "isIn": true,
+   "runs": [
+    [
+     [
+      "kalın ",
+      true,
+      false,
+      false,
+      ""
+     ],
+     [
+      "eğik",
+      true,
+      true,
+      false,
+      ""
+     ],
+     [
+      " içeride",
+      true,
+      false,
+      false,
+      ""
+     ],
+     [
+      " son",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "**kalın _eğik_ içeride** son"
+  },
+  {
+   "blocks": [
+    [
+     "paragraph",
+     "a\\*b\\* kaçış"
+    ]
+   ],
+   "isIn": false,
+   "runs": [
+    [
+     [
+      "a*b* kaçış",
+      false,
+      false,
+      false,
+      ""
+     ]
+    ]
+   ],
+   "text": "a\\*b\\* kaçış"
+  },
+  {
+   "blocks": [
+    [
+     "item",
+     0,
+     "•",
+     "madde ayrı paragraf"
+    ]
+   ],
+   "isIn": true,
+   "runs": [],
+   "text": "- madde\n\n  ayrı paragraf"
+  }
+ ],
+ "paths": [
+  {
+   "box": [
+    0,
+    0,
+    100,
+    0
+   ],
+   "end": [
+    100,
+    0
+   ],
+   "ok": true,
+   "path": "M 0 0 L 100 0"
+  },
+  {
+   "box": [
+    10,
+    10,
+    50,
+    50
+   ],
+   "end": [
+    10,
+    10
+   ],
+   "ok": true,
+   "path": "M10,10 h50 v50 h-50 z"
+  },
+  {
+   "box": [
+    500,
+    100,
+    200,
+    400
+   ],
+   "end": [
+    500,
+    100
+   ],
+   "ok": true,
+   "path": "M 500 100 C 600 100 700 200 700 300 S 600 500 500 500 Z"
+  },
+  {
+   "box": [
+    0,
+    -50,
+    200,
+    100
+   ],
+   "end": [
+    200,
+    0
+   ],
+   "ok": true,
+   "path": "M0 0Q50 100 100 0T200 0"
+  },
+  {
+   "box": [
+    0.0025000625031239565,
+    49.50062501953227,
+    99.99749993749688,
+    99.99874996093547
+   ],
+   "end": [
+    100,
+    98.99999999999996
+   ],
+   "ok": true,
+   "path": "M 100 100 A 50 50 0 1 1 100 99"
+  },
+  {
+   "box": [
+    10,
+    10,
+    10,
+    5
+   ],
+   "end": [
+    20,
+    10
+   ],
+   "ok": true,
+   "path": "m 10 10 l 5 5 5 -5"
+  },
+  {
+   "box": [
+    -3,
+    -4,
+    4.5,
+    4.5
+   ],
+   "end": [
+    -3,
+    -4
+   ],
+   "ok": true,
+   "path": "M1.5.5L-3-4"
+  },
+  {
+   "box": [
+    8.745837644187096,
+    10,
+    51.2541623558129,
+    34.28592416232051
+   ],
+   "end": [
+    60,
+    40
+   ],
+   "ok": true,
+   "path": "M 10 10 A 20 10 30 0 0 60 40"
+  },
+  {
+   "ok": false,
+   "path": "hello"
+  },
+  {
+   "ok": false,
+   "path": "L 10 10"
+  },
+  {
+   "box": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0,
+    0
+   ],
+   "ok": true,
+   "path": "M 0 0"
+  },
+  {
+   "box": [
+    100,
+    0,
+    100,
+    0
+   ],
+   "end": [
+    200,
+    0
+   ],
+   "ok": true,
+   "path": "M 1e2 0 L 2e2 0"
+  },
+  {
+   "box": [
+    100,
+    150,
+    200,
+    100
+   ],
+   "end": [
+    300,
+    200
+   ],
+   "ok": true,
+   "path": "M 100 200 q 50 -100 100 0 t 100 0"
+  }
+ ],
+ "words": [
+  {
+   "agrees": true,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "evet",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "hayır",
+   "verdict": false,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "onaylıyorum",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Evet, gönder.",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "evet gönder lütfen",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Gönderme!",
+   "verdict": false,
+   "word": null
+  },
+  {
+   "agrees": true,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "tamam",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": true,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "tamam olur",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "evet ama önce bana göster",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "yes send it",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Yes, delete.",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "don't send",
+   "verdict": false,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "I approve",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Approve",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": true,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "OK",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "go ahead",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "yok hayır gönderme bunu",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "sil",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "silme",
+   "verdict": false,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Tamam, onu sil",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "vazgeçtim",
+   "verdict": false,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "bunu paylaş",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "evet paylaşabilirsin abi",
+   "verdict": true,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": true,
+   "text": "dur",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": true,
+   "text": "Dur ya, tamam dur.",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "müziği durdur",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": true,
+   "text": "stop it please",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": true,
+   "text": "bir dakika dur",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": true,
+   "text": "yeter artık",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "iptal et",
+   "verdict": false,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "down 280",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "aşağı kaydır",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "up 120",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "sayfayı yavaşça yukarı kaydır",
+   "verdict": null,
+   "word": "up"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "down 280",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Aşağı in",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "up 280",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "yukarı çık",
+   "verdict": null,
+   "word": "up"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "down 280",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "scroll down",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "up 120",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "scroll up slowly",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "down 280",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "keep scrolling down",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "biraz aşağı kaydır",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "down 700",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "hızlı aşağı kaydır lütfen",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "sidebar'ı aşağı kaydır",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "daha hızlı",
+   "verdict": null,
+   "word": "faster"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "çok hızlı",
+   "verdict": null,
+   "word": "slower"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "yavaşla",
+   "verdict": null,
+   "word": "slower"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "çok yavaş",
+   "verdict": null,
+   "word": "faster"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "slow down",
+   "verdict": null,
+   "word": "slower"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "faster",
+   "verdict": null,
+   "word": "faster"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "too fast",
+   "verdict": null,
+   "word": "slower"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "yukarı",
+   "verdict": null,
+   "word": "up"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "aşağı",
+   "verdict": null,
+   "word": "down"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": "up 280",
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "yukarı kaydır",
+   "verdict": null,
+   "word": "up"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "tamamdır",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "şimdi yeter",
+   "verdict": null,
+   "word": "stop"
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "şuna bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Şuna bir bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "buna bakar mısın",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "şuna bi bak hele",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "elimdekine bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "elimdeki kağıdı oku",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "kamerayı aç",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "kamerayı kapat",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "look at this",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": true,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Take a look at this please",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "şu ekrandakine bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": true,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "cursor'uma bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": true,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "Mouse'umun olduğu yere bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": true,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "imlecime bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": true,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "fareme bak",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "bunu aç",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "şunu sil",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "bu ne",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "Bunu buraya taşı",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "bugün hava nasıl",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Teams'i aç, ekibe mesaj yaz",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Merge request'e comment ekle",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "open this",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": true,
+   "sent": false,
+   "stop": false,
+   "text": "what is that",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": true,
+   "stop": false,
+   "text": "mesajı gönderdim",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": true,
+   "stop": false,
+   "text": "Ali'ye ilettim",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": true,
+   "stop": false,
+   "text": "I sent it",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": true,
+   "stop": false,
+   "text": "Message sent.",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "göndereceğim",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "IŞIK AÇ",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": false,
+   "text": "Işığı kapat",
+   "verdict": null,
+   "word": null
+  },
+  {
+   "agrees": false,
+   "camera": false,
+   "glide": null,
+   "pointer": false,
+   "points": false,
+   "sent": false,
+   "stop": true,
+   "text": "İptal",
+   "verdict": false,
+   "word": null
+  }
+ ]
+}

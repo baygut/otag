@@ -3,4 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Otag</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Otag.Core.Tests" />
+    <EmbeddedResource Include="Prompts/*.txt" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

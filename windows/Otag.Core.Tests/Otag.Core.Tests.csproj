@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Include="Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Otag.Core/Otag.Core.csproj" />
   </ItemGroup>
 </Project>
