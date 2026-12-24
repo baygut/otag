@@ -1,0 +1,6 @@
+.DS_Store
+.venv/
+*.app/
+__pycache__/
+# Your own names and terms; see words.example.txt.
+words.txt

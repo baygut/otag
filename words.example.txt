@@ -1,0 +1,5 @@
+# Copy this file to words.txt and list the names and terms Otag should spell right, one per line.
+# words.txt stays on your Mac: it is not part of the repository.
+Otag
+merge request
+YouTube
