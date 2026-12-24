@@ -46,7 +46,7 @@ public sealed partial class Agent
         {
             if (Number(text) is not { } i || i >= snapshot.Controls.Count) return null;
             var control = snapshot.Controls[i];
-            if (i == pointedIndex && verb is "click" or "double" or "right" or "set") host.Draw(ink => { ink.Mark(MarkKind.Highlight, control.Frame, "", 1.2); return true; });
+            if (i == pointedIndex && verb is "click" or "double" or "right" or "set") Draw(ink => ink.Mark(MarkKind.Highlight, desktop.PlaceOf(control), "", 1.2));
             return control;
         }
         Watch(verb, rest, snapshot);
@@ -62,8 +62,8 @@ public sealed partial class Agent
         {
             // Hands
             case "click": return at(rest) is { } c ? desktop.Press(c) : $"no control {rest}";
-            case "double": return at(rest) is { } d ? desktop.Click(d.Frame.Center, MouseButton.Left, 2) : $"no control {rest}";
-            case "right": return at(rest) is { } r ? desktop.Click(r.Frame.Center, MouseButton.Right) : $"no control {rest}";
+            case "double": return at(rest) is { } d ? desktop.Click(desktop.PlaceOf(d).Center, MouseButton.Left, 2) : $"no control {rest}";
+            case "right": return at(rest) is { } r ? desktop.Click(desktop.PlaceOf(r).Center, MouseButton.Right) : $"no control {rest}";
             case "clickxy":
                 var xy = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Decimal).ToList();
                 if (xy.Count != 2 || xy[0] is not { } px || xy[1] is not { } py || picture is null) return "clickxy needs a picture and X Y";
@@ -104,7 +104,8 @@ public sealed partial class Agent
             case "highlight" or "underline" or "circle" or "arrow":
                 var (id, label) = Split(rest);
                 if (at(id) is not { } shown) return $"no control {id}";
-                return Draw(ink => ink.Mark(Kind(verb)!.Value, shown.Frame, label));
+                var spot = desktop.PlaceOf(shown);
+                return Draw(ink => ink.Mark(Kind(verb)!.Value, spot, label));
             case "drawxy":
                 var parts = rest.Split(' ', 6, StringSplitOptions.RemoveEmptyEntries);
                 var n = parts.Skip(1).Take(4).Select(Decimal).ToList();
@@ -115,7 +116,7 @@ public sealed partial class Agent
             case "canvas":
                 // canvas PLACE SIZE, or canvas on N
                 var words2 = rest.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                var over = words2.Length > 1 && words2[0] == "on" ? at(words2[1])?.Frame : null;
+                var over = words2.Length > 1 && words2[0] == "on" ? (at(words2[1]) is { } under ? desktop.PlaceOf(under) : (Box?)null) : null;
                 return Draw(ink => ink.Open(words2.ElementAtOrDefault(0) ?? "center", words2.ElementAtOrDefault(1) ?? "medium", over));
             case "pen" or "shade": return Pen(verb == "shade", rest);
             case "letters":
@@ -177,7 +178,7 @@ public sealed partial class Agent
         Spot? Find(string text, Spot? from)
         {
             var sides = text.Split(',', StringSplitOptions.TrimEntries);
-            if (sides.Length != 2) return at(text)?.Frame.Center;
+            if (sides.Length != 2) return at(text) is { } control ? desktop.PlaceOf(control).Center : null;
             if (picture is null) return null;
             double? Side(string side, double start, double? same) => side == "=" ? same : Decimal(side) is { } v ? start + v / picture.Scale : null;
             return Side(sides[0], picture.Frame.X, from?.X) is { } x && Side(sides[1], picture.Frame.Y, from?.Y) is { } y ? new Spot(x, y) : null;
@@ -185,6 +186,7 @@ public sealed partial class Agent
         if (Find(ends[0], null) is not { } a) return $"cannot find {ends[0]}; X,Y needs a picture first (see)";
         if (Find(ends[1], a) is not { } b) return $"cannot find {ends[1]}; X,Y needs a picture first (see)";
         if (a.To(b) <= 3) return "FROM and TO are the same place";
+        Log.Write($"          from {(int)a.X},{(int)a.Y} to {(int)b.X},{(int)b.Y}");
         desktop.Drag(a, b);
         return null;
     }
@@ -199,7 +201,7 @@ public sealed partial class Agent
         {
             if (at(halves[1]) is not { } control) return $"no control {halves[1]}";
             // A control can reach past the window or lie behind the taskbar, where the wheel misses it.
-            var seen = control.Frame;
+            var seen = desktop.PlaceOf(control);
             if (place is { } window) seen = seen.And(window);
             if (desktop.Uncovered(control.Frame) is { } free) seen = seen.And(free);
             if (seen.W <= 2 || seen.H <= 2) return $"control {halves[1]} is hidden; use one higher up";

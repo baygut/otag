@@ -54,12 +54,13 @@ public interface INode
     bool IsOffscreen { get; }
     object? Handle { get; }
     IEnumerable<INode> Children { get; }
+    INode? Parent { get; }
 }
 
 /// <summary>Turns the tree of a window into the list that is sent to the model.</summary>
 public static class ScreenReader
 {
-    public const int Most = 220, MostVisited = 4000;
+    public const int Most = 300, MostVisited = 4000;
 
     private static readonly HashSet<string> Actionable =
     [
@@ -70,38 +71,69 @@ public static class ScreenReader
     /// <summary>What is inside these only says their name again. Skipping it saves a call to the app for each.</summary>
     private static readonly HashSet<string> Closed = ["button", "hyperlink", "checkbox", "radiobutton", "slider", "text", "image", "edit", "scrollbar", "thumb", "separator", "progressbar"];
 
-    /// <summary>Breadth first, so a huge list deep in the window cannot starve the toolbar.</summary>
+    /// <summary>
+    /// Breadth first, so a huge list deep in the window cannot starve the toolbar. Each thing is listed once: web pages
+    /// say it again inside a button or a heading, and some apps give the same control by two ways. A calendar did that
+    /// for so many days that its events no longer fitted into the list.
+    /// </summary>
     public static List<Control> Walk(INode root, Box? window, double seconds)
     {
         var found = new List<Control>();
-        var queue = new Queue<INode>([root]);
+        var known = new HashSet<(string, string, string, Box)>();
+        // Each with the name and the role of what it is in.
+        var queue = new Queue<(INode Node, string Within, string WithinRole)>([(root, "", "")]);
         var start = Stopwatch.GetTimestamp();
         for (var visited = 0; queue.Count > 0 && visited < MostVisited && found.Count < Most && Since.Seconds(start) < seconds; visited++)
         {
-            var node = queue.Dequeue();
+            var (node, within, withinRole) = queue.Dequeue();
             var frame = node.Frame;
             // Whole branches that are scrolled out of the window are skipped.
             if (frame is { IsEmpty: false } f && window is { } w && !f.Touches(w)) continue;
-            string role = node.Role, name = Short(node.Name);
-            if (!(Closed.Contains(role) && name.Length > 0))
-                foreach (var child in node.Children) queue.Enqueue(child);
-            if (frame is not { W: > 1, H: > 1 } place || node.IsOffscreen || !(Actionable.Contains(role) || Readable.Contains(role))) continue;
-            var value = Short(node.Value);
+            string role = node.Role, name = Short(node.Name), value = Short(node.Value);
             var label = name.Length > 0 ? name : Short(node.Help);
-            if (label.Length == 0 && value.Length == 0 && role is not ("edit" or "document")) continue;
-            // A web page is one document as large as the window: its text is in its parts.
-            if (role == "document" && !node.IsFocused && value.Length == 0) continue;
-            found.Add(new Control(role, label, value, place, node.IsFocused, node.Handle));
+            var own = label.Length > 0 ? label : value;
+            var isBox = role is "edit" or "document";
+            var takes = frame is { W: > 1, H: > 1 } && !node.IsOffscreen && (Actionable.Contains(role) || Readable.Contains(role)) && (own.Length > 0 || isBox)
+                // A web page is one document as large as the window: its text is in its parts.
+                && !(role == "document" && !node.IsFocused && value.Length == 0);
+            // The same thing once more, inside of itself.
+            if (takes && within.Length > 0 && !isBox)
+            {
+                var isRead = Readable.Contains(role);
+                if ((own == within && (isRead || role == withinRole)) || (isRead && own.Length > 3 && within.Contains(own, StringComparison.Ordinal))) takes = false;
+            }
+            if (!(Closed.Contains(role) && name.Length > 0))
+                // The title of a page is no reason to leave out its words.
+                foreach (var child in node.Children) queue.Enqueue(takes && role != "document" ? (child, own, role) : (child, within, withinRole));
+            if (takes && known.Add((role, label, value, frame!.Value))) found.Add(new Control(role, label, value, frame.Value, node.IsFocused, node.Handle));
         }
-        return Tidy(found);
+        return found;
     }
 
-    /// <summary>A row and the text in it often say the same thing. One of them is enough.</summary>
-    private static List<Control> Tidy(List<Control> all)
+    /// <summary>Smaller than this cannot be meant by a hand.</summary>
+    private const double Tiny = 6;
+
+    /// <summary>
+    /// Where something can be taken hold of or dropped on. Pages keep texts for screen readers in boxes of one or two
+    /// pixels, on the line between two fields; what they name is the field around them.
+    /// </summary>
+    public static Box Place(Box frame, INode? node)
     {
-        var rows = all.Where(c => c.Role is "listitem" or "treeitem" or "dataitem" or "tabitem" or "menuitem" && c.Label.Length > 0)
-            .GroupBy(c => c.Label).ToDictionary(g => g.Key, g => g.ToList());
-        return [.. all.Where(c => c.Role != "text" || !rows.TryGetValue(c.Label, out var same) || !same.Any(r => r.Frame.Contains(c.Frame.Center)))];
+        var own = frame;
+        for (var i = 0; i < 5; i++)
+        {
+            if (own.W >= Tiny && own.H >= Tiny) return own;
+            if (node?.Parent is not { Frame: { } around } parent) break;
+            if (around.W >= Tiny && around.H >= Tiny)
+            {
+                // From here to where the next one in the row begins.
+                var next = parent.Children.Select(c => c.Frame).OfType<Box>().Select(c => c.X).Where(x => x > own.X + Tiny).DefaultIfEmpty(around.Right).Min();
+                var left = Math.Max(around.X, own.X);
+                return new(left, around.Y, Math.Max(Tiny, Math.Min(next, around.Right) - left), around.H);
+            }
+            (node, own) = (parent, around);
+        }
+        return frame;
     }
 
     public static string Short(string text)

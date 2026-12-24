@@ -147,6 +147,8 @@ internal sealed class FakeDesktop : IDesktop, IGlideHands, IAppList
     public Snapshot Capture(Front? of = null) => new(of ?? Now, "Sayfa", [.. Controls], 5);
     public (Control Control, string Around)? Under(Spot point, Front front) => Below;
     public (bool InBox, bool OnPage) Find(string words, Front front) => Finds(words);
+    public Func<Control, Box> Places { get; set; } = c => c.Frame;
+    public Box PlaceOf(Control control) => Places(control);
     public Box? WindowFrame() => new(0, 0, 1000, 800);
     public Shot? Picture() => new([1, 2, 3], new(0, 0, 1000, 800), 0.5);
     public Box? Uncovered(Box at) => new(0, 0, 1000, 760);

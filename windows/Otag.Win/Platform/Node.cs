@@ -72,6 +72,15 @@ internal sealed class Node(AutomationElement element) : INode
         }
     }
 
+    public INode? Parent
+    {
+        get
+        {
+            try { return TreeWalker.ControlViewWalker.GetParent(element, Wanted) is { } parent ? new Node(parent) : null; }
+            catch (Exception error) when (IsGone(error)) { return null; }
+        }
+    }
+
     public IEnumerable<INode> Children
     {
         get

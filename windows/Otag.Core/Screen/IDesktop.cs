@@ -18,6 +18,8 @@ public interface IDesktop
     Snapshot Capture(Front? of = null);
     (Control Control, string Around)? Under(Spot point, Front front);
     (bool InBox, bool OnPage) Find(string words, Front front);
+    /// <summary>Where a control can be taken hold of: its own place, or the field around a label too small to be meant.</summary>
+    Box PlaceOf(Control control);
     Box? WindowFrame();
     Shot? Picture();
     /// <summary>The part of the screen around this place that no taskbar covers.</summary>

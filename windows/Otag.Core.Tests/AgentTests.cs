@@ -78,6 +78,16 @@ public class AgentTests
         Assert.Contains("Circle 20,40,60,80 Burası", ink.Done);
     }
 
+    [Fact]
+    public void HandsAndPensGoToTheFieldBehindATinyLabel()
+    {
+        desktop.Controls = [new("button", "10:00, Toplantı", "", new(100, 300, 120, 24), false), new("text", "24 Aralık", "", new(380, 200, 2, 2), false)];
+        desktop.Places = c => c.Frame.W < 6 ? new(380, 200, 140, 150) : c.Frame;
+        Run("toplantıyı ayın 24'üne taşı", "drag 0 to 1\ndouble 1\nright 1\ncircle 1 Burası\ndone");
+        Assert.Equal(["drag 160,312 450,275", "click 450,275 Left 2", "click 450,275 Right 1"], desktop.Done);
+        Assert.Contains("Circle 380,200,140,150 Burası", ink.Done);
+    }
+
     [Theory]
     [InlineData("clickxy 5 5", "clickxy needs a picture")]
     [InlineData("drag 0 to 10,10", "X,Y needs a picture first")]

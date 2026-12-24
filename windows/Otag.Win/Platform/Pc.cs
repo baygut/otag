@@ -53,6 +53,8 @@ internal sealed class Pc(IMain main) : IDesktop
 
     public (Control Control, string Around)? Under(Spot point, Front front) => Within<(Control, string)?>(1.5, null, "reading under the mouse", () => ScreenReader.Under(Node.At(point), WindowList.Frame(front.Window)));
     public (bool InBox, bool OnPage) Find(string words, Front front) => Within(3, (false, false), "looking for a text", () => ScreenReader.Find(words, Node.Of(front.Window)!, 1.5));
+    public Box PlaceOf(Control control) => control.Frame is { W: >= 6, H: >= 6 } || control.Handle is not AutomationElement element ? control.Frame
+        : Within(1, control.Frame, "finding the field around a label", () => ScreenReader.Place(control.Frame, new Node(element)));
     public Box? WindowFrame() => WindowList.Frame(WindowList.Front());
     public Shot? Picture() => WindowFrame() is { } frame ? ScreenPicture.Of(frame) : null;
 
@@ -84,7 +86,7 @@ internal sealed class Pc(IMain main) : IDesktop
             catch (ElementNotAvailableException) { return $"{control.Name} is gone; look again"; }
             catch (Exception error) when (Node.IsGone(error)) { Log.Write($"  pressing by name failed, using the mouse: {error.Message}"); }
         }
-        return Hands.Click(control.Frame.Center, MouseButton.Left, 1);
+        return Hands.Click(PlaceOf(control).Center, MouseButton.Left, 1);
     }
 
     /// <summary>Some buttons answer only when the dialog they open is closed again.</summary>
