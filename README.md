@@ -9,6 +9,8 @@ It listens from the moment you open it, in English, or in Turkish with English t
 subscription: Claude, through [Claude Code](https://code.claude.com), or ChatGPT, through
 [Codex](https://learn.chatgpt.com/docs/codex/cli).
 
+There is also a first version [for Windows](windows/README.md), not yet tried by many.
+
 > **Early prototype.** It makes mistakes, and it acts on your screen without asking first. Read
 > [Before you use it](#before-you-use-it).
 
@@ -55,7 +57,8 @@ cd otag
 open Otag.app
 ```
 
-The first setup takes a few minutes and downloads the speech model (about 1.6 GB). To update later:
+The setup shows each step and how far it is, takes a few minutes and downloads the speech model (about 1.6 GB).
+Stopped halfway, it goes on from there when you run it again; `setup.log` has the details. To update later:
 `git pull && ./build.sh`, then open it again. Without a signing certificate of your own, macOS may ask for the
 permissions again after an update.
 
