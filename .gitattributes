@@ -1,0 +1,7 @@
+# The same bytes on every system: prompts, test results and shell scripts depend on their line ends.
+* text=auto eol=lf
+*.png binary
+*.icns binary
+*.ttf binary
+*.pdf binary
+*.ico binary

@@ -15,6 +15,7 @@ public static class Prompts
     {
         using var stream = typeof(Prompts).Assembly.GetManifestResourceStream(name) ?? throw new FileNotFoundException(name);
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        // Git gives text files Windows' line ends when they are checked out there.
+        return reader.ReadToEnd().ReplaceLineEndings("\n");
     }
 }
