@@ -26,7 +26,7 @@ internal sealed class SetupWindow : Window
     {
         (this.assistants, this.chosen, this.speech, this.settings, this.state, this.onAssistantReady) = (assistants, chosen, speech, settings, state, onAssistantReady);
         (Title, Width, SizeToContent, ResizeMode, Background, WindowStartupLocation) = ("Otag", 600, SizeToContent.Height, ResizeMode.CanMinimize, Theme.Ground, WindowStartupLocation.CenterScreen);
-        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Otag;component/Assets/Otag.ico"));
+        Icon = Theme.Logo;
         Content = new Border { Child = rows, Padding = new(34, 26, 34, 30) };
         speech.Changed += Changed;
         Closed += (_, _) => speech.Changed -= Changed;

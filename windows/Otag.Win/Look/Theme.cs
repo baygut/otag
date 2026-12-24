@@ -30,6 +30,14 @@ internal static class Theme
     public static readonly FontFamily Signs = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     public static readonly ResourceDictionary Styles = new() { Source = new Uri("pack://application:,,,/Otag;component/Look/Styles.xaml") };
+    /// <summary>The picture of a window in the taskbar. A window without one is better than no window.</summary>
+    public static ImageSource? Logo { get; } = ReadLogo();
+    private static ImageSource? ReadLogo()
+    {
+        try { return System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Otag;component/Assets/Otag.ico")); }
+        catch (Exception error) { Log.Error("reading the logo", error); return null; }
+    }
+
     public static Style Style(string name) => (Style)Styles[name];
 
     public static TextBlock Words(string text, double size = 13, FontWeight? weight = null, Brush? color = null) => new()

@@ -37,7 +37,7 @@ internal sealed class HomeWindow : Window
         this.app = app;
         (Title, Width, Height, MinWidth, MinHeight, Background) = ("Otag", 1040, 720, 840, 540, Theme.Ground);
         (WindowStartupLocation, UseLayoutRounding) = (WindowStartupLocation.CenterScreen, true);
-        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Otag;component/Assets/Otag.ico"));
+        Icon = Theme.Logo;
         orb = new OrbView { Size = 58, Mood = () => app.Hud.Mood, Voice = () => app.Hud.Sound, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(-14, 0, 0, 0) };
         soon.Tick += (_, _) => { soon.Stop(); Guard.Run("refreshing the window", RefreshNow); };
         app.Store.Changed += Refresh;

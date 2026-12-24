@@ -64,6 +64,15 @@ internal sealed class OrbView : FrameworkElement
         if (motion.IsAsleep && !moves) Sleep();
     }
 
+    /// <summary>For pictures: how it looks after it has been in its mood for a while.</summary>
+    internal OrbView Settled(double seconds)
+    {
+        var (level, tones) = Voice();
+        for (var t = 0.0; t < seconds; t += 1 / 60.0) motion.Step(1000 + t, Mood(), level, tones, false);
+        InvalidateVisual();
+        return this;
+    }
+
     protected override Size MeasureOverride(Size available) => new(Math.Min(available.Width, Size * 1.7), Math.Min(available.Height, Size * 1.7));
 
     private static readonly Brush Shell = MakeShell(), Skin = Theme.Brush(0x2A211B, 0.72);

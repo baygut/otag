@@ -61,7 +61,9 @@ internal static class SelfCheck
         }
 
         foreach (var mood in Enum.GetValues<Mood>())
-            Show($"orb-{mood}".ToLowerInvariant(), () => new OrbView { Size = 100, Mood = () => mood, Width = 170, Height = 170 });
+            Show($"orb-{mood}".ToLowerInvariant(), () => new OrbView { Size = 100, Mood = () => mood, Width = 170, Height = 170 }.Settled(1.4));
+        Show("orb-hearing", () => new OrbView { Size = 100, Voice = () => (0.7, [0.5, 0.9, 0.6, 0.8, 0.4]), Width = 170, Height = 170 }.Settled(1.4));
+        Try("logo", () => { if (Theme.Logo is null || Tray.Picture() is null) throw new InvalidOperationException("it cannot be read"); });
 
         Try("drawing", () =>
         {
@@ -92,10 +94,17 @@ internal static class SelfCheck
                 Show($"home-{name}", () => { page.Refresh(); return new System.Windows.Controls.Border { Child = page.View, Width = 800, Height = 640, Background = Theme.Ground }; });
             settings.Assistant = "chatgpt";
             Show("home-settings-chatgpt", () => { var page = new SettingsPage(home); page.Refresh(); return new System.Windows.Controls.Border { Child = page.View, Width = 800, Height = 640, Background = Theme.Ground }; });
-            new HomeWindow(home).Hide();
+            // The windows do not come on the screen; their contents are taken out for the picture.
+            FrameworkElement Inside(Window window, double width, double height)
+            {
+                var inside = (FrameworkElement)window.Content;
+                window.Content = null;
+                return new System.Windows.Controls.Border { Child = inside, Width = width, Height = height, Background = Theme.Ground };
+            }
+            Show("window-home", () => Inside(new HomeWindow(home), 1040, 700));
+            Show("window-setup", () => Inside(new SetupWindow(assistants, () => assistant, speech, settings, new(false, null, ""), () => { }), 600, double.NaN));
             var stage = new Stage(talk.Hud, talk.Camera, settings);
             stage.Close();
-            _ = new SetupWindow(assistants, () => assistant, speech, settings, new(false, null, ""), () => { });
             _ = new JobsWindow(jobs, _ => { });
         });
 

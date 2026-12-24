@@ -13,10 +13,20 @@ internal sealed class Tray : IDisposable
     public Tray(Action open, Action toggle, Action type, Action quit)
     {
         (this.open, this.toggle, this.type, this.quit) = (open, toggle, type, quit);
-        using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Otag;component/Assets/Otag.ico")).Stream;
-        icon = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize), Visible = true };
+        icon = new Forms.NotifyIcon { Icon = Picture() ?? System.Drawing.SystemIcons.Application, Visible = true };
         icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Guard.Run("the tray", open); };
         Build();
+    }
+
+    /// <summary>The way to quit must be there also when its picture cannot be read.</summary>
+    internal static System.Drawing.Icon? Picture()
+    {
+        try
+        {
+            using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Otag;component/Assets/Otag.ico")).Stream;
+            return new(stream, Forms.SystemInformation.SmallIconSize);
+        }
+        catch (Exception error) { Log.Error("reading the picture for the tray", error); return null; }
     }
 
     public void Show(bool muted) { isMuted = muted; Build(); }
