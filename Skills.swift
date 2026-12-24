@@ -36,9 +36,29 @@ enum Skills {
         return names.compactMap { name in
             guard let text = try? String(contentsOf: source.appendingPathComponent("\(name)/SKILL.md"), encoding: .utf8) else { return nil }
             let line = text.components(separatedBy: "\n").first { $0.hasPrefix("description:") }?.dropFirst(12) ?? ""
-            return "\(name): \(line.trimmingCharacters(in: CharacterSet(charactersIn: " \"'>|")).prefix(110))"
+            return self.line(name, String(line))
         }.joined(separator: "\n")
     }
+
+    private static func line(_ name: String, _ about: String) -> String {
+        "\(name): \(about.trimmingCharacters(in: CharacterSet(charactersIn: " \"'>|")).prefix(110))"
+    }
+
+    /// With ChatGPT: the answer of Codex to `skills/list`, without the ones it brings itself, which are about Codex.
+    static func fromCodex(_ answer: Codex.Object) -> [(name: String, about: String)] {
+        var seen: Set<String> = []
+        let skills = (answer["data"] as? [Codex.Object] ?? []).flatMap { $0["skills"] as? [Codex.Object] ?? [] }.compactMap { one -> (name: String, about: String)? in
+            guard let name = one["name"] as? String, one["enabled"] as? Bool != false, one["scope"] as? String != "system", seen.insert(name).inserted else { return nil }
+            return (name, one["description"] as? String ?? "")
+        }
+        DispatchQueue.main.async { ofCodex = skills.map(\.name) }
+        return skills
+    }
+
+    /// Their names, for the window.
+    private(set) static var ofCodex: [String] = []
+
+    static func lines(_ skills: [(name: String, about: String)]) -> String { skills.map { line($0.name, $0.about) }.joined(separator: "\n") }
 
     static func contains(_ path: String) -> Bool {
         let file = URL(fileURLWithPath: path).resolvingSymlinksInPath().path

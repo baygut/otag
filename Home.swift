@@ -655,22 +655,23 @@ private struct FactRow: View {
 
 private struct ServicesPage: View {
     @ObservedObject var services: Services
+    private var provider: Provider { Settings.shared.provider }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 let ready = services.items.filter(\.ready), off = services.items.filter { !$0.ready }
-                PageHead(title: L("Servisler", "Services"), line: services.items.isEmpty ? (services.loading ? L("Claude'a soruluyor.", "Asking Claude.") : L("Bağlı servis bulunamadı.", "No connected service found.")) : L("\(ready.count) servis hazır\(off.isEmpty ? "" : ", \(off.count) tanesi giriş bekliyor").", some(ready.count, "service") + " ready\(off.isEmpty ? "" : ", \(off.count) waiting for sign-in").")) {
+                PageHead(title: L("Servisler", "Services"), line: services.items.isEmpty ? (services.loading ? L("\(provider.to) soruluyor.", "Asking \(provider.name).") : L("Bağlı servis bulunamadı.", "No connected service found.")) : L("\(ready.count) servis hazır\(off.isEmpty ? "" : ", \(off.count) tanesi giriş bekliyor").", some(ready.count, "service") + " ready\(off.isEmpty ? "" : ", \(off.count) waiting for sign-in").")) {
                     Button { services.refresh() } label: { if services.loading { ProgressView().controlSize(.small) } else { Text(L("Yenile", "Refresh")) } }
                         .buttonStyle(OtagButton()).font(Type.body(12, .medium)).disabled(services.loading)
                 }
-                Text(L("Claude hesabına bağladığın her servis burada da görünür. Eşitlemen gereken bir şey yok.", "Every service you connect to your Claude account shows up here too. There is nothing to sync.")).font(Type.body(13)).foregroundStyle(Tone.body).padding(.bottom, 18)
+                Text(provider.servicesNote).font(Type.body(13)).foregroundStyle(Tone.body).padding(.bottom, 18)
                 list(ready, "checkmark.circle.fill", Otag.green, L("Hazır", "Ready"))
                 if !off.isEmpty {
                     HStack(alignment: .firstTextBaseline) {
                         Text(L("Giriş bekleyenler", "Waiting for sign-in")).font(Type.body(15, .semibold))
                         Spacer()
-                        Button(L("Claude'da aç", "Open in Claude")) { if let url = URL(string: "https://claude.ai/settings/connectors") { NSWorkspace.shared.open(url) } }
+                        Button(L("\(provider.name)'da aç", "Open in \(provider.name)")) { NSWorkspace.shared.open(provider.servicesPage) }
                             .buttonStyle(.plain).font(Type.body(12, .medium)).foregroundStyle(Otag.accent)
                     }
                     .padding(.top, 30).padding(.bottom, 8)
@@ -678,7 +679,7 @@ private struct ServicesPage: View {
                 }
                 if !services.skills.isEmpty {
                     Text(L("Skill'ler", "Skills")).font(Type.body(15, .semibold)).padding(.top, 30).padding(.bottom, 4)
-                    Text(L("Claude klasöründeki \(services.skills.count) skill. Birini adıyla söylemen yeterli.", "\(some(services.skills.count, "skill")) from your Claude folder. Just say one by name.")).font(Type.body(13)).foregroundStyle(Tone.soft).padding(.bottom, 12)
+                    Text(provider.skillsNote(services.skills.count)).font(Type.body(13)).foregroundStyle(Tone.soft).padding(.bottom, 12)
                     Text(services.skills.joined(separator: ", ")).font(Type.body(13)).foregroundStyle(Tone.body).lineSpacing(5).textSelection(.enabled)
                 }
             }
@@ -731,15 +732,21 @@ private struct SettingsPage: View {
                     Picker("", selection: $settings.language) { Text("Türkçe").tag("tr"); Text("English").tag("en") }.fixedSize()
                 }
 
+                group(L("Abonelik", "Subscription"))
+                row(L("Claude ya da ChatGPT", "Claude or ChatGPT"), settings.provider.about) {
+                    Picker("", selection: $settings.provider) { ForEach(Provider.allCases, id: \.self) { Text($0.name).tag($0) } }.fixedSize()
+                }
+                if let trouble = settings.trouble { Label(trouble, systemImage: "exclamationmark.triangle.fill").font(Type.body(12.5, .medium)).foregroundStyle(Otag.orange).textSelection(.enabled).padding(.bottom, 8) }
+
                 group(L("Konuşurken", "While you talk"))
-                row(L("Model", "Model"), about(settings.model)) { models($settings.model) }
+                row(L("Model", "Model"), settings.provider.about(model: settings.model)) { models($settings.model) }
                 line
-                row(L("Düşünme", "Thinking"), about(settings.effort)) { efforts($settings.effort) }
+                row(L("Düşünme", "Thinking"), about(effort: settings.effort)) { efforts($settings.effort, settings.model) }
 
                 group(L("Arka plandaki görevler", "Background jobs"))
-                row(L("Model", "Model"), about(settings.jobModel)) { models($settings.jobModel) }
+                row(L("Model", "Model"), settings.provider.about(model: settings.jobModel)) { models($settings.jobModel) }
                 line
-                row(L("Düşünme", "Thinking"), about(settings.jobEffort)) { efforts($settings.jobEffort) }
+                row(L("Düşünme", "Thinking"), about(effort: settings.jobEffort)) { efforts($settings.jobEffort, settings.jobModel) }
 
                 group(L("Başlangıç", "Start"))
                 row(L("Açılınca dinle", "Listen when opened"), L("Kapalıysa Otag mikrofonu kapalı başlar. Küreye tıklayınca dinler.",
@@ -770,33 +777,39 @@ private struct SettingsPage: View {
         .padding(.vertical, 12)
     }
 
-    private func models(_ choice: Binding<Settings.Model>) -> some View {
-        Picker("", selection: choice) { ForEach(Settings.Model.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }.fixedSize()
+    /// Side by side as long as they fit; a plan with many models gets a menu.
+    @ViewBuilder private func models(_ choice: Binding<String>) -> some View {
+        let all = settings.provider.models
+        let picker = Picker("", selection: choice) { ForEach(all, id: \.id) { Text($0.name).tag($0.id) } }.fixedSize()
+        if all.count > 4 { picker.pickerStyle(.menu) } else { picker }
     }
 
-    private func efforts(_ choice: Binding<Settings.Effort>) -> some View {
-        Picker("", selection: choice) {
-            Text(L("Az", "Low")).tag(Settings.Effort.low)
-            Text(L("Orta", "Medium")).tag(Settings.Effort.medium)
-            Text(L("Çok", "High")).tag(Settings.Effort.high)
-        }
-        .fixedSize()
+    /// The levels that the chosen model has.
+    @ViewBuilder private func efforts(_ choice: Binding<String>, _ model: String) -> some View {
+        let all = settings.provider.models.first { $0.id == model }?.efforts ?? []
+        let picker = Picker("", selection: choice) { ForEach(all, id: \.self) { Text(name(effort: $0)).tag($0) } }.fixedSize()
+        if all.count > 4 { picker.pickerStyle(.menu) } else { picker }
     }
 
-    private func about(_ model: Settings.Model) -> String {
-        switch model {
-        case .haiku: return L("En hızlısı. Kısa komutlar için iyi, çok adımlı işlerde daha çok yanılır.", "The fastest. Good for short commands, errs more on work with many steps.")
-        case .sonnet: return L("Hız ve doğruluk dengeli. Önerilen.", "Balances speed and accuracy. Recommended.")
-        case .opus: return L("Daha dikkatli. Claude kullanım hakkını Sonnet'ten hızlı tüketir.", "More careful. Uses up your Claude limits faster than Sonnet.")
-        case .fable: return L("En yeteneklisi, ama en geç başlayan ve kullanım hakkını en hızlı tüketen.", "The most capable, but the slowest to start and the fastest to use up your limits.")
-        }
-    }
-
-    private func about(_ effort: Settings.Effort) -> String {
+    private func name(effort: String) -> String {
         switch effort {
-        case .low: return L("En çabuk cevap.", "The quickest answers.")
-        case .medium: return L("Biraz bekletir, daha az yanılır.", "Takes a little longer, errs less.")
-        case .high: return L("Zor işler için. Belirgin şekilde bekletir.", "For hard work. Noticeably slower.")
+        case "none": return L("Yok", "None")
+        case "minimal": return L("En az", "Minimal")
+        case "low": return L("Az", "Low")
+        case "medium": return L("Orta", "Medium")
+        case "high": return L("Çok", "High")
+        case "xhigh": return L("Daha çok", "Extra high")
+        case "max": return L("En çok", "Max")
+        default: return effort.capitalized
+        }
+    }
+
+    private func about(effort: String) -> String {
+        switch effort {
+        case "none", "minimal", "low": return L("En çabuk cevap.", "The quickest answers.")
+        case "medium": return L("Biraz bekletir, daha az yanılır.", "Takes a little longer, errs less.")
+        case "high": return L("Zor işler için. Belirgin şekilde bekletir.", "For hard work. Noticeably slower.")
+        default: return L("En zor işler için. Çok bekletir ve kullanım hakkını hızlı tüketir.", "For the hardest work. Much slower, and uses up your limits fast.")
         }
     }
 }

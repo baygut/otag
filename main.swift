@@ -86,7 +86,10 @@ final class App: NSObject, NSApplicationDelegate {
             exit(0)
         }
         if !CommandLine.arguments.contains("--dump") { _ = store }
-        do { try agent.brain.start() } catch { print("Cannot start claude: \(error)"); exit(1) }
+        if let words = option("--job") { tryJob(words); return }
+        // Without it the app stays open, so that the user reads why and can choose the other one in the settings.
+        var missing: String?
+        do { try agent.brain.start() } catch { missing = agent.brain.provider.missing }
         watchEscape()
         Glide.shared.onEnd = { [weak self] why in
             print("  glide ended: \(why)")
@@ -97,8 +100,10 @@ final class App: NSObject, NSApplicationDelegate {
             .map { CommandLine.arguments[$0 + 1] }
         agent.report = { print($0) }
         if !tasks.isEmpty {
-            work.async { [agent] in
-                agent.warmUp()
+            work.async { [agent, missing] in
+                if let problem = missing ?? agent.warmUp() { print(problem); exit(1) }
+                // For tests: a picture instead of the camera, which stays closed.
+                if let file = option("--picture"), let photo = FileManager.default.contents(atPath: file) { agent.camera = { _ in .picture(photo) } }
                 // For tests: words that arrive while the task runs.
                 if let words = option("--meanwhile") {
                     DispatchQueue.global().asyncAfter(deadline: .now() + 1.2) { agent.tell(words) }
@@ -135,9 +140,8 @@ final class App: NSObject, NSApplicationDelegate {
         Settings.shared.onJobModel = { [weak self] in self?.jobs.renew() }
         Settings.shared.onLanguage = { [weak self] in self?.changeLanguage() }
         let earlier = earlier
-        work.async { [agent] in
-            agent.warmUp(earlier)
-            print("Ready (\(agent.brain.model)).")
+        work.async { [agent, missing] in
+            self.ready(missing ?? agent.warmUp(earlier))
             if let words = option("--say") { // For tests: as if it had been heard.
                 DispatchQueue.main.async { self.submit(words, heard: true) }
             }
@@ -146,8 +150,9 @@ final class App: NSObject, NSApplicationDelegate {
         if let change = option("--change")?.split(separator: "=").map(String.init), change.count == 2, let at = option("--at").flatMap(Double.init) {
             DispatchQueue.main.asyncAfter(deadline: .now() + at) {
                 if change[0] == "language" { Settings.shared.language = change[1] }
-                if change[0] == "model", let model = Settings.Model(rawValue: change[1]) { Settings.shared.model = model }
-                if change[0] == "jobs", let model = Settings.Model(rawValue: change[1]) { Settings.shared.jobModel = model }
+                if change[0] == "model" { Settings.shared.model = change[1] }
+                if change[0] == "jobs" { Settings.shared.jobModel = change[1] }
+                if change[0] == "provider", let provider = Provider(rawValue: change[1]) { Settings.shared.provider = provider }
             }
         }
         if CommandLine.arguments.contains("--backdrop") { showBackdrop() }
@@ -167,16 +172,38 @@ final class App: NSObject, NSApplicationDelegate {
         renewal?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            let earlier = self.earlier, model = Settings.shared.model.rawValue, effort = Settings.shared.effort.rawValue
+            let earlier = self.earlier, provider = Settings.shared.provider, model = Settings.shared.model, effort = Settings.shared.effort
             self.work.async { [agent = self.agent] in
+                if agent.brain.provider != provider {
+                    agent.brain.stop()
+                    agent.brain = provider.brain()
+                }
                 (agent.brain.model, agent.brain.effort) = (model, effort)
-                do { try agent.brain.restart() } catch { print("Cannot start claude: \(error)"); return }
-                agent.warmUp(earlier)
-                print("Ready (\(model), \(effort)).")
+                do { try agent.brain.restart() } catch { print("Cannot start \(provider.name): \(error)"); self.ready(provider.missing); return }
+                self.ready(agent.warmUp(earlier))
             }
         }
         renewal = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+    }
+
+    /// After the first answer, or without one.
+    private func ready(_ problem: String?) {
+        print(problem ?? "Ready (\(agent.brain.provider.name), \(agent.brain.model), \(agent.brain.effort)).")
+        DispatchQueue.main.async {
+            Settings.shared.trouble = problem
+            if let problem { self.hud.say(problem, .problem) }
+        }
+    }
+
+    /// For tests: "--job WORDS --approve yes|no" does one background job in the terminal, without any window.
+    private func tryJob(_ words: String) {
+        jobs.onNews = { [jobs] job in
+            guard job.state == .approval, let approval = job.approval else { print("\(job.state): \(job.text)\n  steps: \(job.trail)"); jobs.shutDown(); exit(0) }
+            print("  asks: \(approval.service), \(approval.action), \(approval.details)")
+            jobs.decide(job, option("--approve") == "yes")
+        }
+        jobs.start("Test", words, lookup: CommandLine.arguments.contains("--lookup"))
     }
 
     private func changeLanguage() {
@@ -674,8 +701,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 }
 
-let brain = Brain(model: Settings.shared.model.rawValue, effort: Settings.shared.effort.rawValue)
-let delegate = App(agent: Agent(brain: brain, dry: CommandLine.arguments.contains("--dry")))
+let delegate = App(agent: Agent(brain: Settings.shared.provider.brain(), dry: CommandLine.arguments.contains("--dry")))
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 application.delegate = delegate

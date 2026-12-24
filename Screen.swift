@@ -68,6 +68,11 @@ enum Screen {
 
     static func capture(pid: pid_t? = nil) -> Snapshot {
         let start = DispatchTime.now()
+        // For tests: a made-up window, one control per line as "role|label|value", so that nothing of the user's is read.
+        if let made = option("--screen").flatMap({ try? String(contentsOfFile: $0, encoding: .utf8) }) {
+            let controls = made.split(separator: "\n").map { $0.split(separator: "|", omittingEmptySubsequences: false).map(String.init) }.filter { $0.count == 3 }
+            return Snapshot(pid: nil, app: "Safari", window: "Test", elements: controls.map { Element(ax: AXUIElementCreateSystemWide(), role: $0[0], label: $0[1], value: $0[2], frame: .zero, focused: false) }, millis: 0)
+        }
         guard let front = pid.map({ Front(pid: $0) }) ?? frontmost() else {
             return Snapshot(pid: nil, app: "none", window: "", elements: [], millis: 0)
         }

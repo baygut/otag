@@ -20,6 +20,6 @@ cp Info.plist "$app"/Contents/Info.plist
 sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 [ -d "$sdk" ] || sdk=$(xcrun --show-sdk-path)
 swiftc -O -sdk "$sdk" -target arm64-apple-macosx26.0 -o "$app"/Contents/MacOS/Otag \
-  Settings.swift Screen.swift Actions.swift Brain.swift Agent.swift Listener.swift Whisper.swift Ink.swift Theme.swift Orb.swift Carry.swift Markdown.swift Approval.swift Camera.swift Hud.swift JobPanel.swift Cards.swift Store.swift Services.swift Home.swift Verdict.swift Workers.swift Windows.swift Skills.swift Glide.swift MenuIcon.swift main.swift
+  Settings.swift Provider.swift Screen.swift Actions.swift Brain.swift Codex.swift CodexBrain.swift CodexWorker.swift Agent.swift Listener.swift Whisper.swift Ink.swift Theme.swift Orb.swift Carry.swift Markdown.swift Approval.swift Camera.swift Hud.swift JobPanel.swift Cards.swift Store.swift Services.swift Home.swift Verdict.swift Workers.swift Windows.swift Skills.swift Glide.swift MenuIcon.swift main.swift
 identity=$(security find-identity -v -p codesigning | awk 'NR==1 && /[0-9A-F]{40}/ {print $2}')
 codesign --force --timestamp=none --sign "${identity:--}" "$app"

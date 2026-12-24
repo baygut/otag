@@ -1,7 +1,8 @@
 import Foundation
 
-/// A `claude` process that stays open, so only the first request pays the start-up cost.
-final class Brain {
+/// The quick model that drives the screen. Behind it is a process that stays open, so only the first request
+/// pays the start-up cost: `ClaudeBrain` below, or `CodexBrain`. Both answer with the same commands.
+class Brain {
     enum Event { case line(String), end(error: String?) }
 
     static let system = """
@@ -173,36 +174,132 @@ final class Brain {
 
     var model: String
     var effort: String
-    private var process: Process?
-    private var input: FileHandle?
-    private var buffer = Data()
-    private var partial = ""
-    private var ended = false
-    /// After "tool_use" the CLI goes on with another message, so the reply is not over yet.
-    private var stopReason = ""
+    /// Whose words to use when something is wrong.
+    var provider: Provider { .claude }
     private let lock = NSCondition()
     private var events: [Event] = []
-    private var lastSign = Date()
+    var partial = ""
+    var lastSign = Date()
+    /// Silence is normal for this long, whatever `next` is told: the model is thinking and says so once.
+    var patience: TimeInterval = 0
     /// Counts the processes, so that a reply from one that was given up cannot reach a later task.
-    private var generation = 0
-    private var sent = DispatchTime.now()
+    fileprivate var generation = 0
+    fileprivate(set) var sent = DispatchTime.now()
     /// Where the last reply's time went: service start, then thinking, then the first command.
-    private(set) var timing = ""
+    var timing = ""
 
     init(model: String, effort: String) {
         self.model = model
         self.effort = effort
     }
 
-    func start() throws {
+    /// The commands, the user's language and what is known about them.
+    static func instructions(skills: String) -> String {
+        system + "\n\n" + Settings.prompt + Known.text + "\n\nThe user's skills, which jobs can use (name them in the instructions):\n" + skills
+    }
+
+    // MARK: - What each provider does its own way
+
+    func start() throws {}
+    func stop() {}
+    func deliver(_ text: String, _ jpeg: Data?) {}
+    func interrupt() {}
+
+    // MARK: - The same for both
+
+    /// Starts over after a reply that never came. The conversation so far is lost, but a late reply
+    /// would otherwise be taken for the answer to every following task.
+    func restart() throws {
+        generation += 1
+        stop()
+        lock.withLock { events = [] }
+        partial = ""
+        patience = 0
+        try start()
+    }
+
+    private var last: (text: String, jpeg: Data?) = ("", nil)
+
+    /// Asks the same thing again after a reply that failed on the way.
+    func resend() { send(last.text, jpeg: last.jpeg) }
+
+    /// Whether an error is about reaching the service, which often works a moment later.
+    static func isConnection(_ error: String) -> Bool {
+        let e = error.lowercased()
+        return ["unable to connect", "certificate", "econn", "enotfound", "etimedout", "timed out", "socket",
+                "network", "overloaded", "529", "503", "502"].contains { e.contains($0) }
+    }
+
+    func send(_ text: String, jpeg: Data? = nil) {
+        last = (text, jpeg)
+        sent = .now()
+        lastSign = Date()
+        timing = "reply"
+        deliver(text, jpeg)
+    }
+
+    static let silent = "no reply"
+
+    /// Blocks until the next command line or the end of the reply. `timeout` counts from the last sign
+    /// of life, so long thinking is fine and a dead connection is not.
+    func next(timeout: TimeInterval) -> Event {
+        lock.lock()
+        defer { lock.unlock() }
+        while events.isEmpty {
+            if -lastSign.timeIntervalSinceNow > max(timeout, patience) { return .end(error: Brain.silent) }
+            _ = lock.wait(until: Date().addingTimeInterval(0.5))
+        }
+        return events.removeFirst()
+    }
+
+    func emit(_ event: Event) {
+        lock.lock()
+        events.append(event)
+        lock.signal()
+        lock.unlock()
+    }
+
+    /// The next piece of the reply. Each line goes out as soon as it is whole.
+    func write(_ piece: String) {
+        partial += piece
+        while let newline = partial.firstIndex(of: "\n") {
+            flush(String(partial[..<newline]))
+            partial = String(partial[partial.index(after: newline)...])
+        }
+    }
+
+    /// The last line has no line break after it.
+    func endLine() {
+        flush(partial)
+        partial = ""
+    }
+
+    private func flush(_ line: String) {
+        let clean = line.trimmingCharacters(in: .whitespaces)
+        if !clean.isEmpty && !clean.hasPrefix("```") { emit(.line(clean)) }
+    }
+}
+
+/// A `claude` process with streaming JSON on both sides.
+final class ClaudeBrain: Brain {
+    private var process: Process?
+    private var input: FileHandle?
+    private var buffer = Data()
+    private var ended = false
+    /// After "tool_use" the CLI goes on with another message, so the reply is not over yet.
+    private var stopReason = ""
+
+    override func start() throws {
+        guard let tool = Provider.claude.tool else { throw CocoaError(.fileNoSuchFile) }
+        buffer = Data()
+        ended = false
+        stopReason = ""
         let p = Process()
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        p.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["OTAG_CLAUDE"]
-            ?? "\(home)/.local/bin/claude")
+        p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json",
             "--include-partial-messages", "--verbose", "--model", model, "--effort", effort,
-            "--tools", "", "--system-prompt", Brain.system + "\n\n" + Settings.prompt + Known.text + "\n\nThe user's skills, which jobs can use (name them in the instructions):\n" + Skills.list(), "--safe-mode", "--strict-mcp-config",
+            "--tools", "", "--system-prompt", Brain.instructions(skills: Skills.list()), "--safe-mode", "--strict-mcp-config",
             "--no-session-persistence",
         ]
         // The user's own Claude Code settings may turn on the advisor, which adds 10 s or more to a reply.
@@ -230,38 +327,9 @@ final class Brain {
         input = stdin.fileHandleForWriting
     }
 
-    func stop() { process?.terminate() }
+    override func stop() { process?.terminate() }
 
-    /// Starts over after a reply that never came. The conversation so far is lost, but a late reply
-    /// would otherwise be taken for the answer to every following task.
-    func restart() throws {
-        generation += 1
-        process?.terminate()
-        lock.withLock { events = [] }
-        buffer = Data()
-        partial = ""
-        ended = false
-        stopReason = ""
-        try start()
-    }
-
-    private var last: (text: String, jpeg: Data?) = ("", nil)
-
-    /// Asks the same thing again after a reply that failed on the way.
-    func resend() { send(last.text, jpeg: last.jpeg) }
-
-    /// Whether an error is about reaching Claude, which often works a moment later.
-    static func isConnection(_ error: String) -> Bool {
-        let e = error.lowercased()
-        return ["unable to connect", "certificate", "econn", "enotfound", "etimedout", "timed out", "socket",
-                "network", "overloaded", "529", "503", "502"].contains { e.contains($0) }
-    }
-
-    func send(_ text: String, jpeg: Data? = nil) {
-        last = (text, jpeg)
-        sent = .now()
-        lastSign = Date()
-        timing = "reply"
+    override func deliver(_ text: String, _ jpeg: Data?) {
         var content: [[String: Any]] = []
         if let jpeg {
             content.append(["type": "image", "source": [
@@ -271,36 +339,15 @@ final class Brain {
         write(["type": "user", "message": ["role": "user", "content": content]])
     }
 
-    func interrupt() {
+    override func interrupt() {
         write(["type": "control_request", "request_id": UUID().uuidString,
                "request": ["subtype": "interrupt"]])
-    }
-
-    static let silent = "no reply"
-
-    /// Blocks until the next command line or the end of the reply. `timeout` counts from the last sign
-    /// of life, so long thinking is fine and a dead connection is not.
-    func next(timeout: TimeInterval) -> Event {
-        lock.lock()
-        defer { lock.unlock() }
-        while events.isEmpty {
-            if -lastSign.timeIntervalSinceNow > timeout { return .end(error: Brain.silent) }
-            _ = lock.wait(until: Date().addingTimeInterval(0.5))
-        }
-        return events.removeFirst()
     }
 
     private func write(_ object: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: object) else { return }
         data.append(0x0A)
         try? input?.write(contentsOf: data)
-    }
-
-    private func emit(_ event: Event) {
-        lock.lock()
-        events.append(event)
-        lock.signal()
-        lock.unlock()
     }
 
     private func receive(_ data: Data) {
@@ -324,17 +371,12 @@ final class Brain {
                 timing += String(format: ", \(kind) %.2fs", Screen.elapsed(sent) / 1000)
             }
             if let delta = event["delta"] as? [String: Any], delta["type"] as? String == "text_delta" {
-                partial += delta["text"] as? String ?? ""
-                while let newline = partial.firstIndex(of: "\n") {
-                    flush(String(partial[..<newline]))
-                    partial = String(partial[partial.index(after: newline)...])
-                }
+                write(delta["text"] as? String ?? "")
             } else if let delta = event["delta"] as? [String: Any], let reason = delta["stop_reason"] as? String {
                 stopReason = reason
             } else if event["type"] as? String == "message_stop", stopReason != "tool_use" {
                 // The CLI's own "result" comes later; the reply is already complete here.
-                flush(partial)
-                partial = ""
+                endLine()
                 ended = true
                 emit(.end(error: nil))
             }
@@ -347,10 +389,5 @@ final class Brain {
             ended = false
         default: break
         }
-    }
-
-    private func flush(_ line: String) {
-        let clean = line.trimmingCharacters(in: .whitespaces)
-        if !clean.isEmpty && !clean.hasPrefix("```") { emit(.line(clean)) }
     }
 }

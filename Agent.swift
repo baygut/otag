@@ -1,7 +1,8 @@
 import AppKit
 
 final class Agent {
-    let brain: Brain
+    /// Another one takes its place when the user changes the provider. Used on the agent's queue.
+    var brain: Brain
     enum Outcome { case answer(String), question(String), more, ignored, stopped, problem(String) }
     var report: (String) -> Void = { _ in }
     enum Show { case job(String, String), check(String, String), tell(Int, String), stopJob(Int), card(Card), jobs(Bool), closeCards, save(String, String), saveDrawing(String), remember(String, String), forget(String), home, glide(Glide.Request, CGRect) }
@@ -18,6 +19,7 @@ final class Agent {
     /// What it is doing now, in the user's words.
     var step: (String) -> Void = { _ in }
     private let dry: Bool
+    static func isCommand(_ line: String) -> Bool { line.split(separator: " ").first.map { verbs.contains($0.lowercased()) } ?? false }
     private static let verbs: Set<String> = [
         "click", "double", "right", "drag", "set", "type", "press", "pause", "play", "open", "url", "scroll", "glide", "wait", "look", "see", "camera",
         "clickxy", "task", "check", "tell", "stoptask", "card", "closecards", "tasks", "save", "remember", "forget", "savedrawing", "attach", "export", "home", "window", "desktop", "highlight", "underline", "circle", "arrow", "drawxy", "canvas", "pen", "shade", "letters", "clear", "more", "ask", "ignore", "done",
@@ -53,10 +55,12 @@ final class Agent {
     private var hasMail: Bool { mailLock.withLock { !mail.isEmpty } }
 
     /// Pays the slow first request before the user asks for anything.
-    func warmUp(_ earlier: String = "") {
+    /// Says what is wrong when there is no answer to it.
+    @discardableResult
+    func warmUp(_ earlier: String = "") -> String? {
         brain.send((earlier.isEmpty ? "" : "Your conversation with the user so far. Do nothing about it now, but \"this\" or \"that\" may mean its last part:\n\(earlier)\n\n")
             + "Warm-up, there is no task yet. Reply exactly: done ready")
-        while case .line = brain.next(timeout: 60) {}
+        while true { if case .end(let error) = brain.next(timeout: 60) { return error.map(brain.provider.explain) } }
     }
 
     /// The rest of a cut-off request never came: act on what there is.
@@ -66,7 +70,7 @@ final class Agent {
         return run(first.text, heard: true, note: "The user has stopped talking. Do not reply more: act, or ask.")
     }
 
-    /// Runs a task, and once more on a fresh connection if Claude never answered.
+    /// Runs a task, and once more on a fresh connection if the model never answered.
     @discardableResult
     func run(_ task: String, heard: Bool = false, note: String = "") -> Outcome {
         defer { if looks > 0 { closeCamera() } }
@@ -76,11 +80,11 @@ final class Agent {
             guard case .problem(Brain.silent) = outcome else { return outcome }
             report("no reply; starting a new connection")
             step(L("Bağlantı yenileniyor", "Reconnecting"))
-            do { try brain.restart() } catch { return .problem(L("Claude başlatılamadı", "Claude could not be started")) }
+            do { try brain.restart() } catch { return .problem(brain.provider.missing) }
             // Steps may already have been done, so only a task that never got going is repeated.
             if attempt == 2 || acted || stopRequested { break }
         }
-        return .problem(L("Claude cevap vermedi, bağlantıyı yeniledim. Tekrar söyler misin?", "Claude did not answer, so I reconnected. Could you say that again?"))
+        return .problem(L("\(brain.provider.name) cevap vermedi, bağlantıyı yeniledim. Tekrar söyler misin?", "\(brain.provider.name) did not answer, so I reconnected. Could you say that again?"))
     }
 
     private var acted = false
@@ -183,11 +187,11 @@ final class Agent {
                 case .end(let error):
                     if let error {
                         report("\(stamp())  model error: \(error)")
-                        guard error != Brain.silent, Brain.isConnection(error) else { return .problem(error) }
+                        guard error != Brain.silent, Brain.isConnection(error) else { return .problem(brain.provider.explain(error)) }
                         // Nothing was done since the last message, so asking again repeats no action.
                         guard retries < 3, !lineSeen, !stopRequested else {
                             let why = error.lowercased().contains("certificate") ? L(" (güvenlik sertifikası doğrulanamadı)", " (its security certificate could not be verified)") : ""
-                            return .problem(L("Claude'a bağlanamadım\(why). İnternetini veya VPN'ini kontrol et.", "I could not reach Claude\(why). Check your internet or VPN."))
+                            return .problem(L("\(brain.provider.to) bağlanamadım\(why). İnternetini veya VPN'ini kontrol et.", "I could not reach \(brain.provider.to)\(why). Check your internet or VPN."))
                         }
                         retries += 1
                         step(L("Bağlantı koptu, yeniden deniyorum (\(retries))", "Connection lost, trying again (\(retries))"))
