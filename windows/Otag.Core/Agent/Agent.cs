@@ -128,7 +128,8 @@ public sealed partial class Agent(IBrain brain, IDesktop desktop, IAgentHost hos
         var start = Stopwatch.GetTimestamp();
         void Report(string line) => Log.Write($"{Since.Seconds(start).ToString("0.00", CultureInfo.InvariantCulture),6}s  {line}");
 
-        if (Instant.Match(task, desktop.Apps) is { } instant)
+        // On a Turkish PC "Kamera" is an app too, but "kamerayı aç, bak" is for Otag's own eyes.
+        if (!CameraWords.IsMeant(task) && Instant.Match(task, desktop.Apps) is { } instant)
         {
             Report($"instant: {instant.Name}");
             return instant.Run(desktop) is { } wrong ? Problem(wrong) : new(Outcome.Kinds.Answer, L("Tamam", "OK"));

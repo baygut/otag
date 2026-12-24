@@ -8,7 +8,7 @@ namespace Otag;
 public sealed partial class Agent
 {
     /// <summary>"14", "[14]". Always read the same way, whatever the language of the PC.</summary>
-    internal static int? Number(string text) => int.TryParse(text.Trim('[', ']', ' '), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+    public static int? Number(string text) => int.TryParse(text.Trim('[', ']', ' '), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
     internal static double? Decimal(string text) => double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
 
     private string? Describe(string verb, string rest, Snapshot snapshot)
