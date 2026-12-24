@@ -46,7 +46,7 @@ final class CodexWorker: Worker {
 
     override func stop() {
         onEvent = { _ in }
-        server?.stop()
+        queue.async { self.server?.stop() }
     }
 
     private func tell(_ event: Event) { DispatchQueue.main.async { self.onEvent(event) } }

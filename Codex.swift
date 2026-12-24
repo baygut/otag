@@ -13,7 +13,7 @@ final class Codex {
 
     private let process = Process()
     private let input = Pipe()
-    /// Everything arrives here, in order. All calls are made from here too.
+    /// Everything arrives here, in order. All calls are made from here too, `stop` included.
     private let queue: DispatchQueue
     private var buffer = Data()
     private var waiting: [Int: (Object) -> Void] = [:]

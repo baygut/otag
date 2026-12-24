@@ -31,12 +31,15 @@ final class CodexBrain: Brain {
     /// Waits for the thread, or for the last turn to close.
     private var pending: [Codex.Object]?
 
-    override func start() throws { queue.async { self.boot() } }
-
-    override func stop() {
-        // Not on the queue: the app may be about to quit.
-        server?.stop()
+    override func start() throws {
+        queue.async {
+            self.pending = nil
+            self.boot()
+        }
     }
+
+    /// Waits for what has already arrived, so that nothing of an old reply comes after this.
+    override func stop() { queue.sync { server?.stop() } }
 
     override func deliver(_ text: String, _ jpeg: Data?) {
         queue.async {
