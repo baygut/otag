@@ -9,15 +9,19 @@ namespace Otag.Win;
 
 /// <summary>
 /// "Otag.exe --self-check [folder]" builds every window and card once with samples, asks Windows for everything that
-/// needs no microphone, camera or sign-in, and says what failed. With a folder it also writes pictures of what it
+/// needs no microphone, camera or sign-in, and says what failed. With a folder it also writes that down, with pictures of what it
 /// built. Runs on the build server, where nobody watches.
 /// </summary>
 internal static class SelfCheck
 {
     public static int Run(string? folder)
     {
+        if (folder is not null) Directory.CreateDirectory(folder);
         using var console = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
-        Log.Also = line => { lock (console) console.WriteLine(line); };
+        // A program with windows has no console of its own, so the result is a file too.
+        using var file = folder is null ? null : new StreamWriter(Path.Combine(folder, "result.txt")) { AutoFlush = true };
+        Log.Also = line => { lock (console) { console.WriteLine(line); file?.WriteLine(line); } };
+        Log.Write($"Otag on {Environment.OSVersion.VersionString}, language {Thread.CurrentThread.CurrentUICulture.Name}");
         var failed = new List<string>();
         void Try(string what, Action action)
         {
@@ -28,7 +32,6 @@ internal static class SelfCheck
         Try("styles", () => application.Resources.MergedDictionaries.Add(Theme.Styles));
         var place = Directory.CreateTempSubdirectory("otag-check-").FullName;
         var main = new WpfMain(application.Dispatcher);
-        if (folder is not null) Directory.CreateDirectory(folder);
 
         void Show(string name, Func<FrameworkElement> make) => Try($"view {name}", () =>
         {
