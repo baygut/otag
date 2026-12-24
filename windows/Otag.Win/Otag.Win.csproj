@@ -10,7 +10,26 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>Assets/Otag.ico</ApplicationIcon>
+    <!-- Only for the icon next to the clock. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <StartupObject>Otag.Win.Program</StartupObject>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <Resource Include="Assets/Otag.ico" />
+    <Resource Include="../../Brand/*.ttf" Link="Fonts/%(Filename)%(Extension)" />
+    <Content Include="../../Brand/OFL-*.txt" Link="Licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- The speech packages bring their libraries for every system; a build for testers needs one. -->
+  <Target Name="KeepOnlyWindows64" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <ItemGroup>
+      <OtherSystem Include="$(PublishDir)runtimes/win-x86;$(PublishDir)runtimes/win-arm64;$(PublishDir)runtimes/vulkan/linux-x64;$(PublishDir)runtimes/vulkan/linux-arm64" />
+    </ItemGroup>
+    <RemoveDir Directories="@(OtherSystem)" />
+  </Target>
   <ItemGroup>
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />

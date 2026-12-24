@@ -55,17 +55,18 @@ public sealed class Hand(Random random)
     }
 
     /// <summary>The lines that point at a place, and where the label goes.</summary>
-    public static (IReadOnlyList<Line> Lines, Spot Label) Mark(MarkKind kind, Box box, Box screen)
+    /// <param name="unit">How many pixels a unit of the windows has on that screen.</param>
+    public static (IReadOnlyList<Line> Lines, Spot Label) Mark(MarkKind kind, Box box, Box screen, double unit = 1)
     {
-        var label = new Spot(box.X, box.Y - 36);
+        var label = new Spot(box.X, box.Y - 36 * unit);
         switch (kind)
         {
-            case MarkKind.Highlight: return ([Round(box.Grow(6, 6), 9)], label);
+            case MarkKind.Highlight: return ([Round(box.Grow(6 * unit, 6 * unit), 9 * unit)], label);
             case MarkKind.Underline:
                 return ([Bend(new(box.X - 3, box.Bottom + 4), new(box.Center.X, box.Bottom + 8), new(box.Right + 5, box.Bottom + 3))], label);
             case MarkKind.Circle:
                 // A hand goes a little past where it started, and not quite on the same line.
-                double rx = box.W / 2 + Math.Max(11, box.W * 0.1), ry = box.H / 2 + Math.Max(9, box.H * 0.25);
+                double rx = box.W / 2 + Math.Max(11 * unit, box.W * 0.1), ry = box.H / 2 + Math.Max(9 * unit, box.H * 0.25);
                 var ring = Enumerable.Range(0, 65).Select(i =>
                 {
                     double a = 2.2 + i / 64.0 * 2 * Math.PI * 1.09, grow = 0.96 + i / 64.0 * 0.08;
@@ -76,11 +77,11 @@ public sealed class Hand(Random random)
                 // Come from the side of the screen that has more room.
                 bool left = box.Center.X > screen.Center.X, below = box.Center.Y < screen.Center.Y;
                 var tip = new Spot(box.W < 80 ? box.Center.X : box.Center.X + (left ? -40 : 40), below ? box.Bottom + 5 : box.Y - 5);
-                var tail = new Spot(tip.X + (left ? -86 : 86), tip.Y + (below ? 74 : -74));
+                var tail = new Spot(tip.X + (left ? -86 : 86) * unit, tip.Y + (below ? 74 : -74) * unit);
                 var bend = new Spot(tip.X, tail.Y);
                 var angle = Math.Atan2(tip.Y - bend.Y, tip.X - bend.X);
-                Line Wing(double side) => Straight(tip, new(tip.X + Math.Cos(angle + side) * 17, tip.Y + Math.Sin(angle + side) * 17));
-                return ([Bend(tail, bend, tip), Wing(Math.PI * 0.82), Wing(-Math.PI * 0.82)], new(tail.X - (left ? 60 : 0), tail.Y + (below ? 6 : -34)));
+                Line Wing(double side) => Straight(tip, new(tip.X + Math.Cos(angle + side) * 17 * unit, tip.Y + Math.Sin(angle + side) * 17 * unit));
+                return ([Bend(tail, bend, tip), Wing(Math.PI * 0.82), Wing(-Math.PI * 0.82)], new(tail.X - (left ? 60 : 0) * unit, tail.Y + (below ? 6 : -34) * unit));
         }
     }
 

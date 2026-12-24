@@ -113,7 +113,7 @@ public sealed class Conversation : IAgentHost
         listener.OnVoice = () => main.Post(StartTrack);
         listener.OnPartial = words => main.Post(() => Partly(words));
         listener.OnPause = () => main.Post(() => { if (Busy == 0) Hud.Working(); });
-        listener.OnNothing = () => main.Post(() => { if (Busy == 0 && Hud is { Mood: Mood.Working, Text: "", Step: "" }) Hud.Rest(); });
+        listener.OnNothing = () => main.Post(() => { if (Busy == 0) StopThinking(); });
         listener.OnUtterance = u => main.Post(() => Guard.Run("hearing", () => Hear(u)));
         listener.OnLevel = Hud.SetLevel;
         listener.OnProblem = problem => main.Post(() =>
@@ -156,6 +156,15 @@ public sealed class Conversation : IAgentHost
     private Spot MouseAt(DateTime at) => track.Count == 0 ? hands.Mouse : track.MinBy(t => Math.Abs((t.At - at).TotalSeconds)).Spot;
 
     public void Hear(Listener.Utterance heard)
+    {
+        Understand(heard);
+        // The orb began to think at the pause. When nothing came of the words, it must not go on for ever.
+        if (Busy == 0) StopThinking();
+    }
+
+    private void StopThinking() { if (Hud is { Mood: Mood.Working, Text: "", Step: "" }) Hud.Rest(); }
+
+    private void Understand(Listener.Utterance heard)
     {
         var words = heard.Text;
         lastWords = main.Now;

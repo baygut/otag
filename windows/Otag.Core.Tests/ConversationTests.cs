@@ -76,6 +76,17 @@ public sealed class ConversationTests : IDisposable
     }
 
     [Fact]
+    public void TheOrbDoesNotThinkForEver()
+    {
+        Begin();
+        Hear("aşağı kaydır");
+        Now(c => { c.Hud.Working(); return 0; }); // As at every pause.
+        Hear("daha hızlı");
+        Until(c => c.Hud.Mood == Mood.Idle, "rest");
+        Assert.True(Now(c => c.Glider.IsOn));
+    }
+
+    [Fact]
     public void AnApprovalNeedsAFullYes()
     {
         Begin("task Mail :: Ali'ye yaz\ndone Başladım");
