@@ -32,6 +32,27 @@ jobs:
       # Loads every native library and Windows interface that needs no screen, microphone or sign-in.
       - run: artifacts\Otag\Otag.exe --self-check artifacts\pictures
         shell: cmd
+      # Starts it as a person would, looks at the screen, opens its window by starting it again, and looks once more.
+      - name: Start it and look at the screen
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Look($name) {
+            $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+            $picture.Save("$PWD\artifacts\pictures\$name.png")
+          }
+          $otag = Start-Process artifacts\Otag\Otag.exe -PassThru
+          Start-Sleep 12
+          Look "screen-start"
+          Start-Process artifacts\Otag\Otag.exe
+          Start-Sleep 6
+          Look "screen-window"
+          Copy-Item "$env:LOCALAPPDATA\Otag\Logs\*" artifacts\pictures -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\Otag\Logs\otag.log" -Tail 60
+          if ($otag.HasExited) { Write-Error "Otag ended by itself with $($otag.ExitCode)"; exit 1 }
+          Stop-Process $otag
       # What the windows look like, with made-up contents. Nobody can see them on the machine that builds them.
       - uses: actions/upload-artifact@v4
         if: always()
