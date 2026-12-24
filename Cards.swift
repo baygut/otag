@@ -13,40 +13,7 @@ struct Card: Identifiable {
     }
 }
 
-final class Cards {
-    /// The user chose an option; it counts as something they said.
-    var onChoice: (String) -> Void = { _ in }
-    private var open: [(id: UUID, panel: GlassPanel)] = []
-
-    func show(_ card: Card) {
-        // Five at most, so that the screen stays the user's.
-        if open.count >= 5 { close(open[0].id) }
-        let panel = GlassPanel(.topRight(dx: 346 + CGFloat(open.count) * 22, dy: 144 + CGFloat(open.count) * 50), clicks: true) {
-            CardView(card: card, close: { [weak self] in self?.close(card.id) }, choose: { [weak self] in
-                self?.close(card.id)
-                self?.onChoice($0)
-            })
-        }
-        panel.takesKeys = card.kind == .text
-        panel.isMovableByWindowBackground = true
-        panel.level = .floating
-        open.append((card.id, panel))
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        panel.fade(to: 1, over: 0.22)
-    }
-
-    func closeAll() { open.map(\.id).forEach(close) }
-
-    private func close(_ id: UUID) {
-        guard let i = open.firstIndex(where: { $0.id == id }) else { return }
-        let panel = open.remove(at: i).panel
-        panel.ignoresMouseEvents = true
-        panel.fade(to: 0, over: 0.28) { panel.orderOut(nil) }
-    }
-}
-
-private struct CardView: View {
+struct CardView: View {
     let card: Card
     let close: () -> Void
     let choose: (String) -> Void
@@ -81,7 +48,7 @@ private struct CardView: View {
                 }
             }
         }
-        .padding(18).frame(width: 380)
+        .padding(20).frame(width: 440)
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
     }
 
@@ -89,7 +56,7 @@ private struct CardView: View {
         switch card.kind {
         case .text:
             TextEditor(text: $text).font(Type.body(14)).lineSpacing(4).scrollContentBackground(.hidden)
-                .frame(height: min(320, max(90, CGFloat(card.body.count / 44 + card.body.filter { $0 == "\n" }.count + 2) * 21)))
+                .frame(height: min(340, max(76, CGFloat(card.body.count / 52 + card.body.filter { $0 == "\n" }.count + 2) * 21)))
                 .padding(8).background(.black.opacity(0.22), in: .rect(cornerRadius: 14))
         case .list:
             VStack(alignment: .leading, spacing: 9) {
@@ -131,7 +98,7 @@ private struct CardView: View {
         case .timer:
             TimelineView(.periodic(from: .now, by: 1)) { now in
                 let left = max(0, Int(end.timeIntervalSince(now.date).rounded()))
-                Text(left == 0 ? "Süre doldu" : String(format: "%d:%02d", left / 60, left % 60))
+                Text(left == 0 ? L("Süre doldu", "Time is up") : String(format: "%d:%02d", left / 60, left % 60))
                     .font(Type.heading(40)).monospacedDigit().foregroundStyle(left == 0 ? Otag.orange : .primary)
                     .frame(maxWidth: .infinity)
                     .onChange(of: left == 0) { _, done in if done { NSSound(named: "Glass")?.play() } }

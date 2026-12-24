@@ -5,6 +5,8 @@ import Combine
 import SwiftUI
 
 setvbuf(stdout, nil, _IOLBF, 0)
+// Writing to a helper that has died must fail, not end the app.
+signal(SIGPIPE, SIG_IGN)
 
 func option(_ name: String) -> String? {
     guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
@@ -16,9 +18,18 @@ final class App: NSObject, NSApplicationDelegate {
     let work = DispatchQueue(label: "otag.agent")
     lazy var hud = Hud()
     let jobs = Jobs()
-    let cards = Cards()
+    lazy var store = Store()
+    private lazy var home = HomeWindow { [unowned self] in
+        AnyView(HomeView(store: self.store, jobs: self.jobs, hud: self.hud.model,
+                         toggle: { self.toggleMute() }, say: { self.submit($0, heard: false) }, open: { self.hud.show($0) }))
+    }
     private var jobPanel: GlassPanel?
     private var backdrop: NSWindow?
+    private var talking: Timer?
+    private var renewal: DispatchWorkItem?
+    /// What was done for the current words, for the window.
+    private var steps: [String] = []
+    private var awake: NSObjectProtocol?
     private var jobWatch: AnyCancellable?
     let whisper = Whisper()
     var listener: Listener?
@@ -98,24 +109,78 @@ final class App: NSObject, NSApplicationDelegate {
         logToFile()
         buildMenu()
         registerHotKey()
+        // Without this macOS puts an app that is never in front to sleep: the orb freezes and jobs crawl.
+        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Listening and background jobs")
         Type.load()
         connectJobs()
         hud.onTyped = { [weak self] text in
             print("\n> \(text)")
             self?.submit(text, heard: false)
         }
-        agent.step = { [weak self] words in DispatchQueue.main.async { self?.hud.working(words) } }
+        agent.step = { [weak self] words in DispatchQueue.main.async {
+            self?.steps.append(words)
+            self?.hud.working(words)
+        } }
         whisper.start()
+        Settings.shared.onModel = { [weak self] in self?.renewBrain() }
+        Settings.shared.onJobModel = { [weak self] in self?.jobs.renew() }
+        Settings.shared.onLanguage = { [weak self] in self?.changeLanguage() }
+        let earlier = earlier
         work.async { [agent] in
-            agent.warmUp()
+            agent.warmUp(earlier)
             print("Ready (\(agent.brain.model)).")
             if let words = option("--say") { // For tests: as if it had been heard.
                 DispatchQueue.main.async { self.submit(words, heard: true) }
             }
         }
+        // For tests: "--change model=haiku --at 5", as if chosen in the settings.
+        if let change = option("--change")?.split(separator: "=").map(String.init), change.count == 2, let at = option("--at").flatMap(Double.init) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                if change[0] == "language" { Settings.shared.language = change[1] }
+                if change[0] == "model", let model = Settings.Model(rawValue: change[1]) { Settings.shared.model = model }
+                if change[0] == "jobs", let model = Settings.Model(rawValue: change[1]) { Settings.shared.jobModel = model }
+            }
+        }
         if CommandLine.arguments.contains("--backdrop") { showBackdrop() }
+        if CommandLine.arguments.contains("--home") { home.show() }
         if CommandLine.arguments.contains("--demo") { demo(); return }
-        listen()
+        listen(muted: CommandLine.arguments.contains("--muted") || !Settings.shared.listensAtStart)
+    }
+
+    /// What the model should know from before.
+    private var earlier: String {
+        [store.recent, store.saved.isEmpty ? "" : "Saved in Otag:\n" + store.savedTitles].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// Starts the model again with the settings of now, once the running task is over. Waits a moment, as
+    /// people try a few choices in a row.
+    private func renewBrain() {
+        renewal?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let earlier = self.earlier, model = Settings.shared.model.rawValue, effort = Settings.shared.effort.rawValue
+            self.work.async { [agent = self.agent] in
+                (agent.brain.model, agent.brain.effort) = (model, effort)
+                do { try agent.brain.restart() } catch { print("Cannot start claude: \(error)"); return }
+                agent.warmUp(earlier)
+                print("Ready (\(model), \(effort)).")
+            }
+        }
+        renewal = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+    }
+
+    private func changeLanguage() {
+        print("Language: \(Settings.shared.language)")
+        let muted = listener?.isMuted ?? false
+        buildMenu()
+        showMuted(muted)
+        renewBrain()
+        jobs.renew()
+        guard let old = listener else { return }
+        old.stop()
+        whisper.start()
+        listen(muted: muted)
     }
 
     /// A plain backdrop, so that pictures for tests show nothing of the user's screen.
@@ -133,6 +198,27 @@ final class App: NSObject, NSApplicationDelegate {
     private func demo() {
         showBackdrop()
         hud.setResting(.idle)
+        // --tour walks the orb through its states in the middle of the screen, away from a running Otag.
+        if CommandLine.arguments.contains("--tour") {
+            let moods: [(Mood, Bool)] = [(.idle, false), (.idle, true), (.working, false), (.question, false), (.muted, false), (.problem, false)]
+            for (i, item) in moods.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + Double(i) * 1.5) {
+                    self.hud.model.mood = item.0
+                    self.hud.model.text = ""
+                    self.talking?.invalidate()
+                    if item.1 {
+                        self.talking = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { _ in
+                            let t = Date().timeIntervalSinceReferenceDate
+                            self.hud.setLevel(0.7, (0..<5).map { 0.5 + 0.45 * sin(t * (6 + Double($0) * 1.9) + Double($0)) })
+                        }
+                    } else { self.hud.model.level = 0 }
+                }
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--short") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.hud.say("İkinci cevap da net gelmeli.", for: 1.2) }
+        }
         hud.say("Üç toplantın var. İlki 10.00'da, tasarım ekibiyle.", for: CommandLine.arguments.contains("--short") ? 3 : 60)
         let samples: [(String, Job.State, String, String)] = [
             ("Haftalık rapor taslağı", .done, "", "- 4 iş bitti, 2 iş sürüyor\n- En büyük risk: test ortamı\n- Sonraki adım: gözden geçirme"),
@@ -147,15 +233,16 @@ final class App: NSObject, NSApplicationDelegate {
             jobs.all.insert(job, at: 0)
         }
         showJobs(true)
-        cards.show(Card(kind: .text, title: "Tanıtım paragrafı", body: "Otag, Mac'inde sesle çalışan bir yardımcıdır. Sen işine devam ederken verdiğin görevleri arka planda yürütür ve sonucu önüne getirir."))
+        if let words = option("--words") { hud.say(words, for: 60); showJobs(false); return }
+        hud.show(Card(kind: .text, title: "Tanıtım paragrafı", body: "Otag, Mac'inde sesle çalışan bir yardımcıdır. Sen işine devam ederken verdiğin görevleri arka planda yürütür ve sonucu önüne getirir."))
         if CommandLine.arguments.contains("--more") {
-            cards.show(Card(kind: .table, title: "Karşılaştırma", body: "Model | Hız | Fiyat\nA | Hızlı | 10\nB | Orta | 6"))
-            cards.show(Card(kind: .choices, title: "Hangisi olsun?", body: "İlk taslak\nKısa hali\nDaha resmi"))
+            hud.show(Card(kind: .table, title: "Karşılaştırma", body: "Model | Hız | Fiyat\nA | Hızlı | 10\nB | Orta | 6"))
+            hud.show(Card(kind: .choices, title: "Hangisi olsun?", body: "İlk taslak\nKısa hali\nDaha resmi"))
         }
     }
 
-    private func listen() {
-        let listener = Listener(locale: option("--locale") ?? "tr-TR", hints: Instant.appNames, whisper: whisper)
+    private func listen(muted: Bool) {
+        let listener = Listener(locale: option("--locale") ?? Settings.speech, hints: Instant.appNames, whisper: whisper)
         self.listener = listener
         listener.onPartial = { [weak self] words in
             DispatchQueue.main.async {
@@ -167,23 +254,24 @@ final class App: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        listener.onPause = { [weak self] in DispatchQueue.main.async { self?.hud.working() } }
         listener.urgent = { Instant.mediaCommand(endingIn: $0) }
         listener.isClear = { App.isStop($0) || Instant.match($0) != nil }
         listener.onUtterance = { [weak self] words, delay, other, unsure in
             DispatchQueue.main.async { self?.hear(words, delay, other, unsure) }
         }
-        listener.onLevel = { [weak self] in self?.hud.setLevel($0) }
+        listener.onLevel = { [weak self] in self?.hud.setLevel($0, $1) }
         listener.onProblem = { [weak self] problem in
             print(problem)
             DispatchQueue.main.async {
                 self?.hud.setResting(.problem)
-                self?.hud.say("Ses sorunu: \(problem)", .problem)
+                self?.hud.say(L("Ses sorunu: \(problem)", "Sound problem: \(problem)"), .problem)
             }
         }
         let file = option("--voice-file").map { URL(fileURLWithPath: $0) }
         Task { [weak self] in
             if file == nil, await !AVCaptureDevice.requestAccess(for: .audio) {
-                listener.onProblem("mikrofon izni yok (Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon)")
+                listener.onProblem(L("mikrofon izni yok (Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon)", "no permission for the microphone (System Settings > Privacy & Security > Microphone)"))
                 return
             }
             do {
@@ -195,7 +283,7 @@ final class App: NSObject, NSApplicationDelegate {
                     if let wait = option("--unmute-at").flatMap(Double.init) { // For tests.
                         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self?.setMuted(false, by: "test") }
                     }
-                    if CommandLine.arguments.contains("--muted") { self?.setMuted(true, by: "start") }
+                    if muted { self?.setMuted(true, by: "start") }
                 }
             } catch { listener.onProblem(error.localizedDescription) }
         }
@@ -207,9 +295,9 @@ final class App: NSObject, NSApplicationDelegate {
 
     private static func isStop(_ words: String) -> Bool {
         let said = plain(words).split { !$0.isLetter }.map(String.init)
-        let stops: Set = ["dur", "durdur", "iptal", "stop", "yeter"]
+        let stops: Set = ["dur", "durdur", "iptal", "stop", "yeter", "cancel"]
         // "Dur ya, tamam dur" is a stop; "müziği durdur" is a task.
-        let filler: Set = ["ya", "tamam", "bi", "bir", "dakika", "saniye", "artık", "lütfen", "hayır", "yok"]
+        let filler: Set = ["ya", "tamam", "bi", "bir", "dakika", "saniye", "artık", "lütfen", "hayır", "yok", "ok", "okay", "please", "now", "it"]
         return said.contains { stops.contains($0) } && said.allSatisfy { stops.contains($0) || filler.contains($0) }
     }
 
@@ -222,10 +310,10 @@ final class App: NSObject, NSApplicationDelegate {
             if busy > 0 { agent.stop(); return }
             // Nothing to stop here, so they mean what is playing.
             if !CommandLine.arguments.contains("--dry") { _ = Actions.media(play: false) }
-            hud.hint("Duraklattım")
+            hud.hint(L("Duraklattım", "Paused"))
             return
         }
-        if ["dinlemeyi", "mikrofonu"].contains(where: { what in
+        if ["stop listening", "pause listening"].contains(App.plain(words)) || ["dinlemeyi", "mikrofonu"].contains(where: { what in
             ["bırak", "kapat", "durdur", "duraklat", "kes"].contains { App.plain(words) == "\(what) \($0)" } }) {
             setMuted(true, by: "voice")
             return
@@ -234,7 +322,7 @@ final class App: NSObject, NSApplicationDelegate {
         if Instant.mediaCommand(endingIn: words) != nil, let action = Instant.match(words) {
             print("  instant: \(action.name)")
             if !CommandLine.arguments.contains("--dry") { action.run() }
-            hud.hint(action.name == "play" ? "Devam ettirdim" : "Duraklattım")
+            hud.hint(action.name == "play" ? L("Devam ettirdim", "Playing") : L("Duraklattım", "Paused"))
             return
         }
         if App.points(words) || point != nil { agent.pointer = point ?? App.mouse() }
@@ -254,6 +342,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func perform(_ words: String, _ job: @escaping (Agent) -> Agent.Outcome?) {
+        if busy == 0 { steps = [] }
         busy += 1
         work.async { [agent, weak self] in
             let outcome = job(agent)
@@ -274,17 +363,21 @@ final class App: NSObject, NSApplicationDelegate {
         switch outcome {
         case .answer(let text):
             print("answer: \(text)")
-            hud.say(text.isEmpty ? "Tamam" : text)
+            store.add(user: words, otag: text, app: agent.place, steps: steps)
+            hud.say(text.isEmpty ? L("Tamam", "OK") : text)
         case .question(let text):
             openQuestion = true
             print("question: \(text)")
+            store.add(user: words, otag: text, asked: true, app: agent.place, steps: steps)
             hud.say(text, .question)
         case .more:
-            hud.say("Devam et, dinliyorum", .question, for: 8)
+            hud.say(L("Devam et, dinliyorum", "Go on, I am listening"), .question, for: 8)
             finishLater(words)
-        case .ignored: hud.rest()
-        case .stopped: hud.hint("Durdum")
-        case .problem(let text): hud.say("Olmadı: \(text)", .problem)
+        case .ignored:
+            // Silence would look like a fault.
+            hud.say(L("Bana değil sandım. Banaysa \"sana dedim\" de.", "I thought that was not for me. If it was, say \"I meant you\"."), .muted, for: 3.5)
+        case .stopped: hud.hint(L("Durdum", "Stopped"))
+        case .problem(let text): hud.say(L("Olmadı: \(text)", "That failed: \(text)"), .problem)
         }
     }
 
@@ -292,7 +385,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     private func connectJobs() {
         jobs.prepare()
-        cards.onChoice = { [weak self] in
+        hud.onChoice = { [weak self] in
             print("\n> chose: \($0)")
             self?.submit($0, heard: false)
         }
@@ -302,13 +395,14 @@ final class App: NSObject, NSApplicationDelegate {
             self.showJobs(true)
             guard self.busy == 0 else { return }
             switch job.state {
-            case .done: self.hud.hint("\(job.title): bitti")
-            case .failed: self.hud.hint("\(job.title): olmadı", .problem)
-            case .approval: self.hud.say("\(job.title) onayını bekliyor", .question, for: 8)
+            case .done: self.hud.hint(L("\(job.title): bitti", "\(job.title): done"))
+            case .failed: self.hud.hint(L("\(job.title): olmadı", "\(job.title): failed"), .problem)
+            case .approval: self.hud.say(L("\(job.title) onayını bekliyor", "\(job.title) needs your approval"), .question, for: 8)
             case .question: self.hud.say(job.text, .question)
             default: break
             }
         }
+        jobs.onEnd = { [weak self] job in self?.store.add(job, ok: job.state == .done) }
         jobWatch = jobs.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self.map { $0.hud.model.jobs = $0.jobs.all.filter(\.isOpen).count } }
         }
@@ -328,9 +422,16 @@ final class App: NSObject, NSApplicationDelegate {
         case .stopJob(let id): if let job = jobs.all.first(where: { $0.id == id }) { jobs.stop(job) }
         case .card(let card):
             print("  card \(card.kind): \(card.title)")
-            cards.show(card)
+            hud.show(card)
         case .jobs(let on): showJobs(on)
-        case .closeCards: cards.closeAll()
+        case .closeCards: hud.closeCards()
+        case .save(let title, let text):
+            store.save(title, text)
+            print("  saved: \(title)")
+        case .saveDrawing(let title):
+            store.save(title.isEmpty ? L("Çizim", "Drawing") : title, "", picture: Ink.shared.picture())
+            print("  saved a drawing: \(title)")
+        case .home: home.show()
         }
     }
 
@@ -344,7 +445,7 @@ final class App: NSObject, NSApplicationDelegate {
         } else if jobPanel == nil {
             let panel = GlassPanel(.topRight(dx: 14, dy: 14), clicks: true) {
                 JobPanel(jobs: jobs, close: { [weak self] in self?.showJobs(false) }, open: { [weak self] job in
-                    self?.cards.show(Card(kind: .text, title: job.title, body: job.text))
+                    self?.hud.show(Card(kind: .text, title: job.title, body: job.text))
                 })
             }
             jobPanel = panel
@@ -372,13 +473,26 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func buildMenu() {
+        muteItem.menu?.removeItem(muteItem) // It moves to the new menu when the language changes.
         let menu = NSMenu()
+        let open = NSMenuItem(title: L("Otag'ı aç", "Open Otag"), action: #selector(showHome), keyEquivalent: "o")
+        open.target = self
+        menu.addItem(open)
+        menu.addItem(.separator())
         muteItem.target = self
         menu.addItem(muteItem)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Otag'dan çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: L("Otag'dan çık", "Quit Otag"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menuBar.menu = menu
         showMuted(false)
+    }
+
+    @objc private func showHome() { home.show() }
+
+    /// Opening the app again, from Finder, the Dock or Spotlight, shows its window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        home.show()
+        return false
     }
 
     @objc private func toggleMute() { setMuted(listener?.isMuted == false, by: "menu") }
@@ -389,20 +503,24 @@ final class App: NSObject, NSApplicationDelegate {
         showMuted(on)
         print("\(on ? "Muted" : "Listening again") (\(source))")
         hud.setResting(on ? .muted : .idle)
-        hud.hint(on ? "Dinlemiyorum. Control+Option+Space ile devam et." : "Dinliyorum", on ? .muted : .idle)
+        hud.hint(on ? L("Dinlemiyorum. Control+Option+Space ile devam et.", "Not listening. Control+Option+Space to go on.") : L("Dinliyorum", "Listening"), on ? .muted : .idle)
     }
 
     private func showMuted(_ on: Bool) {
         menuBar.button?.image = MenuIcon.image(muted: on)
-        menuBar.button?.setAccessibilityLabel(on ? "Otag dinlemiyor" : "Otag dinliyor")
-        muteItem.title = on ? "Dinlemeye başla" : "Dinlemeyi duraklat"
+        menuBar.button?.setAccessibilityLabel(on ? L("Otag dinlemiyor", "Otag is not listening") : L("Otag dinliyor", "Otag is listening"))
+        muteItem.title = on ? L("Dinlemeye başla", "Start listening") : L("Dinlemeyi duraklat", "Pause listening")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         agent.brain.stop()
         whisper.stop()
         jobs.shutDown()
+        store.writeNow()
     }
+
+    /// Closing the window must not stop the assistant.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func show() {
         if listener?.isMuted == true { setMuted(false, by: "shortcut") }
@@ -432,7 +550,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 }
 
-let brain = Brain(model: option("--model") ?? "sonnet", effort: option("--effort") ?? "low")
+let brain = Brain(model: Settings.shared.model.rawValue, effort: Settings.shared.effort.rawValue)
 let delegate = App(agent: Agent(brain: brain, dry: CommandLine.arguments.contains("--dry")))
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)

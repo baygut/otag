@@ -17,6 +17,7 @@ final class Whisper: @unchecked Sendable {
 
     func start() {
         queue.async { [self] in
+            shutDown() // When the language changed.
             if launch(), reply(within: 40)?["ready"] as? Bool == true {
                 print("Whisper ready")
             } else {
@@ -58,10 +59,10 @@ final class Whisper: @unchecked Sendable {
         let script = Whisper.home.appendingPathComponent("whisper_server.py")
         guard FileManager.default.isExecutableFile(atPath: python.path),
               FileManager.default.fileExists(atPath: script.path) else { return false }
-        signal(SIGPIPE, SIG_IGN) // A dead helper must not take the app down with it.
         let p = Process(), stdin = Pipe(), stdout = Pipe()
         p.executableURL = python
         p.arguments = [script.path]
+        p.environment = ProcessInfo.processInfo.environment.merging(["OTAG_LANG": Settings.shared.language]) { $1 }
         p.standardInput = stdin
         p.standardOutput = stdout
         p.standardError = FileHandle.nullDevice

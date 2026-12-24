@@ -24,6 +24,12 @@ enum Skills {
         } catch { print("skills are not linked: \(error.localizedDescription)"); return nil }
     }
 
+    static func names() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []).filter {
+            FileManager.default.fileExists(atPath: source.appendingPathComponent("\($0)/SKILL.md").path)
+        }.sorted()
+    }
+
     /// One line per skill, so the voice model knows what jobs can do.
     static func list() -> String {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: source.path))?.sorted() ?? []

@@ -19,19 +19,25 @@ from mlx_whisper.tokenizer import get_tokenizer  # noqa: E402
 MODEL = "mlx-community/whisper-large-v3-turbo"
 # Whisper copies the style of its prompt: Turkish sentences that keep English terms in English.
 # Unclear sound can come out as a sentence from here, so never put close, delete or send in it.
+LANGUAGE = os.environ.get("OTAG_LANG", "tr")
 PROMPT = (
+    "Open Claude. Scroll down a bit, go up. Open it in a new tab. Open Teams, write a message to the team. "
+    "Add a comment to the merge request, the pipeline failed, rebase the branch and push it. "
+    "Test the speech to text module, check the deploy, Claude Code, GitHub, Chrome."
+) if LANGUAGE == "en" else (
     "Claude'u aç. Biraz aşağı in, yukarı çık. Yeni bir tab'da aç. "
     "Teams'i aç, ekibe mesaj yaz. Merge request'e comment ekle, pipeline fail olmuş, "
     "branch'i rebase edip push'la. Speech to text modülünü test et, deploy'u kontrol et, "
     "Claude Code, GitHub, Chrome."
 )
 # Whisper invents these from silence; they come from its subtitle training data.
-INVENTED = ("altyazı m.k", "izlediğiniz için teşekkür", "abone ol", "altyazılar")
+INVENTED = ("altyazı m.k", "izlediğiniz için teşekkür", "abone ol", "altyazılar",
+            "thanks for watching", "thank you for watching", "please subscribe", "subtitles by")
 
 # The user speaks Turkish and English. Every piece of text with a letter from neither is ruled out.
 LETTERS = set("abcçdefgğhıijklmnoöpqrsştuüvwxyzâîûABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZÂÎÛ"
               "0123456789 .,;:!?'\"’“”-_/()&%+@#*=…$€₺\n")
-_tokens = get_tokenizer(True, num_languages=100, language="tr", task="transcribe")
+_tokens = get_tokenizer(True, num_languages=100, language=LANGUAGE, task="transcribe")
 # "\ufffd" marks half of a longer letter, such as ş; those pieces must stay.
 FOREIGN = [t for t in range(_tokens.eot)
            if "\ufffd" not in (piece := _tokens.decode([t])) and not LETTERS.issuperset(piece)]
@@ -40,7 +46,7 @@ FOREIGN = [t for t in range(_tokens.eot)
 def transcribe(audio, prompt):
     """Returns the text and how sure Whisper is: 0 is certain, below about -0.3 it is mostly made up."""
     result = mlx_whisper.transcribe(
-        audio, path_or_hf_repo=MODEL, language=os.environ.get("OTAG_LANG", "tr"), temperature=0.0,
+        audio, path_or_hf_repo=MODEL, language=LANGUAGE, temperature=0.0,
         initial_prompt=prompt, condition_on_previous_text=False, without_timestamps=True, verbose=None,
         suppress_tokens=[-1, *FOREIGN],
     )

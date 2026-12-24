@@ -4,7 +4,7 @@ final class Agent {
     let brain: Brain
     enum Outcome { case answer(String), question(String), more, ignored, stopped, problem(String) }
     var report: (String) -> Void = { _ in }
-    enum Show { case job(String, String), tell(Int, String), stopJob(Int), card(Card), jobs(Bool), closeCards }
+    enum Show { case job(String, String), tell(Int, String), stopJob(Int), card(Card), jobs(Bool), closeCards, save(String, String), saveDrawing(String), home }
     /// Things for the screen and the background, handled on the main thread.
     var show: (Show) -> Void = { _ in }
     /// The state of the background jobs, for questions about them.
@@ -14,10 +14,12 @@ final class Agent {
     private let dry: Bool
     private static let verbs: Set<String> = [
         "click", "double", "right", "set", "type", "press", "pause", "play", "open", "url", "scroll", "wait", "look", "see",
-        "clickxy", "task", "tell", "stoptask", "card", "closecards", "tasks", "window", "desktop", "highlight", "underline", "circle", "arrow", "drawxy", "canvas", "pen", "shade", "letters", "clear", "more", "ask", "ignore", "done",
+        "clickxy", "task", "tell", "stoptask", "card", "closecards", "tasks", "save", "savedrawing", "home", "window", "desktop", "highlight", "underline", "circle", "arrow", "drawxy", "canvas", "pen", "shade", "letters", "clear", "more", "ask", "ignore", "done",
     ]
     /// A request that was cut off, to be joined with the next words.
     private var unfinished: (text: String, at: Date)?
+    /// Words taken for talk with someone else. If that was wrong, the next words say so.
+    private var skipped: (text: String, at: Date)?
     /// A question the user has not answered yet.
     private var asked: (text: String, at: Date)?
     private var stopRequested = false
@@ -45,8 +47,9 @@ final class Agent {
     private var hasMail: Bool { mailLock.withLock { !mail.isEmpty } }
 
     /// Pays the slow first request before the user asks for anything.
-    func warmUp() {
-        brain.send("Warm-up, there is no task yet. Reply exactly: done ready")
+    func warmUp(_ earlier: String = "") {
+        brain.send((earlier.isEmpty ? "" : "Your conversation with the user so far. Do nothing about it now, but \"this\" or \"that\" may mean its last part:\n\(earlier)\n\n")
+            + "Warm-up, there is no task yet. Reply exactly: done ready")
         while case .line = brain.next(timeout: 60) {}
     }
 
@@ -64,15 +67,17 @@ final class Agent {
             let outcome = attemptRun(task, heard: heard, note: note)
             guard case .problem(Brain.silent) = outcome else { return outcome }
             report("no reply; starting a new connection")
-            step("Bağlantı yenileniyor")
-            do { try brain.restart() } catch { return .problem("Claude başlatılamadı") }
+            step(L("Bağlantı yenileniyor", "Reconnecting"))
+            do { try brain.restart() } catch { return .problem(L("Claude başlatılamadı", "Claude could not be started")) }
             // Steps may already have been done, so only a task that never got going is repeated.
             if attempt == 2 || acted || stopRequested { break }
         }
-        return .problem("Claude cevap vermedi, bağlantıyı yeniledim. Tekrar söyler misin?")
+        return .problem(L("Claude cevap vermedi, bağlantıyı yeniledim. Tekrar söyler misin?", "Claude did not answer, so I reconnected. Could you say that again?"))
     }
 
     private var acted = false
+    /// The app the last task was about.
+    private(set) var place = ""
 
     /// Where the mouse was when the user said "this" or finished speaking, in Accessibility coordinates.
     var pointer: CGPoint? {
@@ -125,6 +130,11 @@ final class Agent {
             note += (note.isEmpty ? "" : "\n") + "This is most likely the answer to your question: \(asked.text)"
         }
         asked = nil
+        if let skipped, -skipped.at.timeIntervalSinceNow < 90 {
+            note += (note.isEmpty ? "" : "\n") + "Just before, you ignored: \"\(skipped.text)\". If they now say it was for you, complain that nothing "
+                + "happens, or repeat it, act on those earlier words."
+        }
+        skipped = nil
         let start = DispatchTime.now()
         func stamp() -> String { String(format: "%6.2fs", Screen.elapsed(start) / 1000) }
 
@@ -136,6 +146,7 @@ final class Agent {
 
         var snapshot = Screen.capture()
         target = snapshot.pid
+        place = snapshot.app
         report("\(stamp())  read \(snapshot.app): \(snapshot.elements.count) controls in \(Int(snapshot.millis)) ms")
         let pointing = pointerNote(&snapshot)
         if !pointing.isEmpty { report("\(stamp())  \(pointing.trimmingCharacters(in: .newlines))") }
@@ -156,11 +167,11 @@ final class Agent {
                         guard error != Brain.silent, Brain.isConnection(error) else { return .problem(error) }
                         // Nothing was done since the last message, so asking again repeats no action.
                         guard retries < 3, !lineSeen, !stopRequested else {
-                            let why = error.lowercased().contains("certificate") ? " (güvenlik sertifikası doğrulanamadı)" : ""
-                            return .problem("Claude'a bağlanamadım\(why). İnternetini veya VPN'ini kontrol et.")
+                            let why = error.lowercased().contains("certificate") ? L(" (güvenlik sertifikası doğrulanamadı)", " (its security certificate could not be verified)") : ""
+                            return .problem(L("Claude'a bağlanamadım\(why). İnternetini veya VPN'ini kontrol et.", "I could not reach Claude\(why). Check your internet or VPN."))
                         }
                         retries += 1
-                        step("Bağlantı koptu, yeniden deniyorum (\(retries))")
+                        step(L("Bağlantı koptu, yeniden deniyorum (\(retries))", "Connection lost, trying again (\(retries))"))
                         sleep(UInt32(retries))
                         brain.resend()
                         continue reply
@@ -193,7 +204,7 @@ final class Agent {
                         if let words = describe(verb, rest, snapshot) { step(words) }
                         acted = true
                         // A dry run leaves the user's apps alone, but may use Otag's own windows and jobs.
-                        if !dry || ["task", "tell", "stoptask", "tasks", "card", "closecards", "canvas", "pen", "shade", "letters", "clear"].contains(verb) {
+                        if !dry || ["task", "tell", "stoptask", "tasks", "card", "closecards", "save", "savedrawing", "home", "canvas", "pen", "shade", "letters", "clear"].contains(verb) {
                             problem = perform(verb, rest, snapshot)
                         }
                     }
@@ -204,6 +215,7 @@ final class Agent {
             if said.isEmpty, let final {
                 if case .more = final { unfinished = (task, Date()) }
                 if case .question(let text) = final { asked = (text, Date()) }
+                if case .ignored = final { skipped = (task, Date()) }
                 return final
             }
             if dry && said.isEmpty { report("\(stamp())  dry run ends after one reply"); return .answer("(deneme)") }
@@ -211,6 +223,7 @@ final class Agent {
             snapshot = settle()
             pointedIndex = nil // The numbers are new now.
             target = snapshot.pid
+            place = snapshot.app
             var message = problem.map { "Your last command failed: \($0). Later ones were skipped.\n" } ?? ""
             if !said.isEmpty {
                 report("\(stamp())  meanwhile: \(said.joined(separator: " / "))")
@@ -234,25 +247,25 @@ final class Agent {
             brain.send(message, jpeg: jpeg)
         }
         report("\(stamp())  gave up after 20 rounds")
-        return .problem("20 adımda bitiremedim")
+        return .problem(L("20 adımda bitiremedim", "I could not finish it in 20 steps"))
     }
 
     private func describe(_ verb: String, _ rest: String, _ snapshot: Snapshot) -> String? {
         switch verb {
-        case "open": return "\(Instant.fullName(rest)) açılıyor"
-        case "url": return "\(rest) açılıyor"
+        case "open": return L("\(Instant.fullName(rest)) açılıyor", "Opening \(Instant.fullName(rest))")
+        case "url": return L("\(rest) açılıyor", "Opening \(rest)")
         case "click", "double", "right":
-            guard let i = Int(rest), snapshot.elements.indices.contains(i) else { return "Tıklıyorum" }
+            guard let i = Int(rest), snapshot.elements.indices.contains(i) else { return L("Tıklıyorum", "Clicking") }
             let e = snapshot.elements[i], name = e.label.isEmpty ? e.value : e.label
-            return name.isEmpty ? "Tıklıyorum" : "Tıklıyorum: \(name.prefix(40))"
-        case "type", "set": return "Yazıyorum"
-        case "press": return "Tuş: \(rest)"
-        case "task": return "Görev başlatıyorum"
-        case "window": return "Pencereyi düzenliyorum"
-        case "desktop": return "Masaüstü değiştiriyorum"
-        case "scroll": return "Kaydırıyorum"
-        case "highlight", "underline", "circle", "arrow", "drawxy": return "Gösteriyorum"
-        case "canvas", "pen", "shade", "letters": return "Çiziyorum"
+            return name.isEmpty ? L("Tıklıyorum", "Clicking") : "\(L("Tıklıyorum", "Clicking")): \(name.prefix(40))"
+        case "type", "set": return L("Yazıyorum", "Typing")
+        case "press": return L("Tuş: \(rest)", "Key: \(rest)")
+        case "task": return L("Görev başlatıyorum", "Starting a job")
+        case "window": return L("Pencereyi düzenliyorum", "Arranging the window")
+        case "desktop": return L("Masaüstü değiştiriyorum", "Switching desktops")
+        case "scroll": return L("Kaydırıyorum", "Scrolling")
+        case "highlight", "underline", "circle", "arrow", "drawxy": return L("Gösteriyorum", "Pointing it out")
+        case "canvas", "pen", "shade", "letters": return L("Çiziyorum", "Drawing")
         default: return nil
         }
     }
@@ -342,12 +355,18 @@ final class Agent {
             }
             return nil
         case "press": return Actions.keys(rest)
-        case "task", "card":
+        case "home": show(.home); return nil
+        case "savedrawing":
+            guard DispatchQueue.main.sync(execute: { Ink.shared.hasArt }) else { return "there is no drawing on the screen" }
+            show(.saveDrawing(rest))
+            return nil
+        case "task", "card", "save":
             // task TITLE :: INSTRUCTIONS   card KIND TITLE :: BODY
             guard let mark = rest.range(of: "::") else { return "\(verb) needs :: between title and text" }
             let head = rest[..<mark.lowerBound].trimmingCharacters(in: .whitespaces)
             let body = rest[mark.upperBound...].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\\n", with: "\n")
             if verb == "task" { show(.job(head, body)); return nil }
+            if verb == "save" { show(.save(head, body)); return nil }
             let (kind, title) = split(head.isEmpty ? "text" : head)
             guard let known = Card.Kind(rawValue: kind) else { return "unknown card \(kind)" }
             show(.card(Card(kind: known, title: title, body: body)))

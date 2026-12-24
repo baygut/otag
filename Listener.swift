@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Speech
 
@@ -13,8 +14,11 @@ final class Listener: @unchecked Sendable {
     var isClear: (String) -> Bool = { _ in false }
     /// Finds a command at the end of the live words that must not wait for a pause, such as "videoyu
     /// durdur". With a video playing there may never be a pause.
+    /// A sentence just ended; its final text comes a moment later.
+    var onPause: () -> Void = {}
     /// How loud the voice is, 0 to 1, for the orb.
-    var onLevel: (Double) -> Void = { _ in }
+    /// The second value is the voice from low to high, five numbers from 0 to 1.
+    var onLevel: (Double, [Double]) -> Void = { _, _ in }
     var urgent: (String) -> String? = { _ in nil }
     var onProblem: (String) -> Void = { _ in }
 
@@ -44,6 +48,7 @@ final class Listener: @unchecked Sendable {
     /// The last minute of sound at 16 kHz, for Whisper.
     private var samples: [Float] = []
     private var speechStart: Int?
+    private let tones = Tones()
     private var handedOver = (words: "", at: Date.distantPast)
     /// Whisper starts at the first quiet moment, so its answer is mostly ready when the pause ends.
     private var early: (sound: Date, text: Task<Whisper.Result?, Never>)?
@@ -79,9 +84,24 @@ final class Listener: @unchecked Sendable {
         if on { Task { [analyzer] in try? await analyzer?.finalize(through: nil) } }
     }
 
+    /// Ends for good, so that another one, for another language, can take the microphone.
+    func stop() {
+        ended = true
+        lock.withLock { muted = true }
+        microphone.sync {
+            guard usesMicrophone else { return }
+            usesMicrophone = false
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        feed?.finish()
+        Task { [analyzer] in await analyzer?.cancelAndFinishNow() }
+    }
+
     /// Starting and stopping the engine takes a moment and must not overlap.
     private let microphone = DispatchQueue(label: "otag.microphone")
     private var usesMicrophone = false
+    private var ended = false
 
     /// `file` replaces the microphone, for tests; it is played in at normal speed.
     func start(file: URL? = nil) async throws {
@@ -105,7 +125,7 @@ final class Listener: @unchecked Sendable {
                     self?.receive(String(result.text.characters), final: result.isFinal,
                                   end: result.range.end.seconds)
                 }
-            } catch { self?.onProblem("speech recognition stopped: \(error.localizedDescription)") }
+            } catch { if self?.ended == false { self?.onProblem("speech recognition stopped: \(error.localizedDescription)") } }
         }
         Task { [weak self] in
             while let self {
@@ -189,7 +209,7 @@ final class Listener: @unchecked Sendable {
             var sum: Float = 0
             for i in 0..<Int(buffer.frameLength) { sum += raw[i] * raw[i] }
             let level = (sum / Float(buffer.frameLength)).squareRoot()
-            onLevel(min(1, max(0, Double(20 * log10(max(level, 1e-6)) + 50) / 38)))
+            onLevel(min(1, max(0, Double(20 * log10(max(level, 1e-6)) + 50) / 38)), tones.measure(raw, Int(buffer.frameLength), buffer.format.sampleRate))
             if whisperConverter == nil { whisperConverter = AVAudioConverter(from: buffer.format, to: whisperFormat) }
             let sound = whisperConverter.flatMap { Listener.convert(buffer, with: $0) }
             lock.withLock {
@@ -279,6 +299,11 @@ final class Listener: @unchecked Sendable {
             let words = (settled + live).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty else { return nil }
             let sinceText = -lastChange.timeIntervalSinceNow, sinceSound = -lastLoud.timeIntervalSinceNow
+            // In dead silence macOS makes up short words, mostly "evet" and "hayır". Nobody said them.
+            if sinceSound > sinceText + 3, words.split(separator: " ").count <= 2 {
+                if sinceText > 0.25 { print("  made up in silence: \(words)"); clear() }
+                return nil
+            }
             let pause = Listener.pause(after: words)
             if sinceSound > 0.35, early?.sound != lastLoud { early = (lastLoud, transcribeSoFar()) }
             // In a noisy room the level never drops, so settled text alone is enough after a while.
@@ -292,6 +317,7 @@ final class Listener: @unchecked Sendable {
         }
         guard let done else { return }
         let ended = Date()
+        onPause()
         // Whisper makes things up for very short sounds: "Teams'i aç" became "Team Search".
         if isClear(done.words) || !done.words.contains(" ") {
             onUtterance(done.words, done.delay, nil, false)
@@ -314,5 +340,38 @@ final class Listener: @unchecked Sendable {
             }
         }
         Task { [analyzer] in try? await analyzer?.finalize(through: nil) }
+    }
+}
+
+/// Splits sound into five bands of a voice, from its hum to its hiss.
+private final class Tones {
+    private let count = 1024
+    private let setup = vDSP_create_fftsetup(10, FFTRadix(kFFTRadix2))
+    private var window = [Float](repeating: 0, count: 1024)
+    private let edges: [Double] = [90, 260, 620, 1400, 3000, 6800]
+    /// High tones carry far less energy, so they are lifted to move as much as the low ones.
+    private let lift: [Double] = [0, 3, 8, 13, 17]
+
+    init() { vDSP_hann_window(&window, 1024, Int32(vDSP_HANN_NORM)) }
+    deinit { if let setup { vDSP_destroy_fftsetup(setup) } }
+
+    func measure(_ samples: UnsafePointer<Float>, _ length: Int, _ rate: Double) -> [Double] {
+        guard let setup, length >= count else { return [] }
+        var real = [Float](repeating: 0, count: count / 2), imaginary = real, power = real, shaped = [Float](repeating: 0, count: count)
+        vDSP_vmul(samples + (length - count), 1, window, 1, &shaped, 1, vDSP_Length(count))
+        real.withUnsafeMutableBufferPointer { r in
+            imaginary.withUnsafeMutableBufferPointer { i in
+                var split = DSPSplitComplex(realp: r.baseAddress!, imagp: i.baseAddress!)
+                shaped.withUnsafeBytes { vDSP_ctoz($0.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(count / 2)) }
+                vDSP_fft_zrip(setup, &split, 1, 10, FFTDirection(FFT_FORWARD))
+                vDSP_zvmags(&split, 1, &power, 1, vDSP_Length(count / 2))
+            }
+        }
+        return (0..<5).map { band in
+            let from = max(1, Int(edges[band] / rate * Double(count))), to = min(count / 2, max(from + 1, Int(edges[band + 1] / rate * Double(count))))
+            let sum = power[from..<to].reduce(0, +)
+            let loud = 10 * log10(Double(sum) / Double(count * count) + 1e-10) + lift[band]
+            return min(1, max(0, (loud + 54) / 38))
+        }
     }
 }

@@ -39,7 +39,21 @@ final class GlassPanel: NSPanel {
     /// cut shows as a square.
     static let room: CGFloat = 48
 
-    enum Corner { case top, topRight(dx: CGFloat, dy: CGFloat), free }
+    /// `stage` is a fixed area below the menu bar, `topRight` fits its content.
+    enum Corner { case stage, topRight(dx: CGFloat, dy: CGFloat) }
+    static var stageSize: CGSize {
+        let area = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1400, height: 800)
+        return CGSize(width: 560, height: area.height)
+    }
+
+    // macOS fades Liquid Glass, and drops its tint, in windows of apps that are not in front. Otag is never
+    // in front, so it says that its glass is to be drawn as in an active window. It does not take the focus.
+    @objc(_hasActiveAppearance) private var drawsAsActive: Bool { true }
+    @objc(_hasActiveAppearanceIgnoringKeyFocus) private var drawsAsActiveToo: Bool { true }
+    @objc(_hasKeyAppearance) private var drawsAsKey: Bool { true }
+    @objc(hasKeyAppearance) private var drawsAsKeyToo: Bool { true }
+    @objc(_hasActiveControls) private var drawsControlsAsActive: Bool { true }
+
     private var corner: Corner
     var takesKeys = false
     override var canBecomeKey: Bool { takesKeys }
@@ -55,11 +69,24 @@ final class GlassPanel: NSPanel {
         ignoresMouseEvents = !clicks
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        let host = NSHostingView(rootView: AnyView(content().padding(GlassPanel.room).environment(\.colorScheme, .dark).fixedSize()
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] in self?.fit($0) }))
+        var view = AnyView(content().environment(\.colorScheme, .dark))
+        if case .topRight = corner {
+            view = AnyView(view.padding(GlassPanel.room).fixedSize().onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] in self?.fit($0) })
+        }
+        let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         host.safeAreaRegions = []
         contentView = host
+        if case .stage = corner { place() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            if case .stage = self?.corner { self?.place() }
+        }
+    }
+
+    private func place() {
+        guard let area = NSScreen.main?.visibleFrame else { return }
+        let size = GlassPanel.stageSize, shift = option("--shift").flatMap(Double.init) ?? 0 // For tests.
+        setFrame(NSRect(x: (area.midX - size.width / 2).rounded() + shift, y: area.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
     private var fading = 0
@@ -85,13 +112,9 @@ final class GlassPanel: NSPanel {
     private func fit(_ size: CGSize) {
         guard size.width > 1, size.height > 1, let area = NSScreen.main?.visibleFrame else { return }
         var origin = frame.origin
-        switch corner {
-        case .top: origin = NSPoint(x: (area.midX - size.width / 2).rounded(), y: area.maxY - size.height + GlassPanel.room)
-        case .topRight(let dx, let dy):
+        if case .topRight(let dx, let dy) = corner {
             origin = NSPoint(x: area.maxX - size.width - dx + GlassPanel.room, y: area.maxY - size.height - dy + GlassPanel.room)
-        case .free: origin.y = frame.maxY - size.height // Dragged by the user: keep the top edge.
         }
-        if case .topRight = corner, isMovableByWindowBackground { corner = .free }
         setFrame(NSRect(origin: origin, size: size), display: true)
     }
 }

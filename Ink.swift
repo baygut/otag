@@ -131,6 +131,18 @@ final class Ink {
         return true
     }
 
+    /// The drawing on the screen as a picture with a clear background, cut to its sheet.
+    func picture() -> Data? {
+        guard let canvas, let layer = panels.first(where: { $0.sheet == .art && $0.panel.frame == canvas.screen.frame })?.panel.contentView?.layer else { return nil }
+        let frame = canvas.frame.insetBy(dx: -14, dy: -14), scale: CGFloat = 2
+        guard let context = CGContext(data: nil, width: Int(frame.width * scale), height: Int(frame.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -frame.minX, y: -frame.minY)
+        layer.render(in: context)
+        return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    }
+
     func letters(_ text: String, x: Double, y: Double, size: Double, _ color: NSColor) {
         if canvas == nil { open("center", size: "medium") }
         guard let canvas else { return }

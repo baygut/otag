@@ -3,6 +3,7 @@ import SwiftUI
 /// The jobs at the right edge of the screen: what each one is doing, what it found, and what it needs.
 struct JobPanel: View {
     @ObservedObject var jobs: Jobs
+    @ObservedObject private var settings = Settings.shared
     let close: () -> Void
     let open: (Job) -> Void
 
@@ -10,15 +11,15 @@ struct JobPanel: View {
         GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Görevler").font(Type.heading(15))
+                    Text(L("Görevler", "Jobs")).font(Type.heading(15))
                     Spacer()
                     Button(action: close) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
-                        .buttonStyle(OtagButton(kind: .round)).help("Gizle")
+                        .buttonStyle(OtagButton(kind: .round)).help(L("Gizle", "Hide"))
                 }
                 .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
                 .glassEffect(.regular, in: .capsule)
                 if jobs.all.isEmpty {
-                    Text("Henüz görev yok. \"Arka planda şunu yap\" de, sen işine devam et.")
+                    Text(L("Henüz görev yok. \"Arka planda şunu yap\" de, sen işine devam et.", "No jobs yet. Say \"do this in the background\" and go on with your work."))
                         .font(Type.body(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                         .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -29,6 +30,7 @@ struct JobPanel: View {
                 }
             }
         }
+        .id(settings.language)
         .frame(width: 310)
         .animation(.spring(duration: 0.4), value: jobs.all.count)
     }
@@ -56,7 +58,7 @@ private struct JobRow: View {
                     Image(systemName: job.isOpen && job.state != .question ? "stop.fill" : "xmark").font(.system(size: 9, weight: .bold))
                 }
                 .buttonStyle(OtagButton(kind: .round))
-                .help(job.isOpen ? "Durdur" : "Kaldır")
+                .help(job.isOpen ? L("Durdur", "Stop") : L("Kaldır", "Remove"))
             }
             if let approval = job.approval { ApprovalView(approval: approval) { jobs.decide(job, $0) } }
             if !job.text.isEmpty {
@@ -64,7 +66,7 @@ private struct JobRow: View {
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.primary.opacity(0.9))
                 HStack(spacing: 8) {
                     CopyButton(text: job.text)
-                    if job.state == .done { Button("Aç", action: open).buttonStyle(OtagButton()) }
+                    if job.state == .done { Button(L("Aç", "Open"), action: open).buttonStyle(OtagButton()) }
                 }
                 .font(Type.body(11, .medium))
             }
@@ -89,19 +91,19 @@ private struct JobRow: View {
     private var status: String {
         switch job.state {
         case .starting, .working: return job.step
-        case .approval: return "Onayını bekliyor"
-        case .question: return "Cevabını bekliyor"
-        case .done: return "Bitti"
-        case .failed: return "Olmadı"
-        case .stopped: return "Durduruldu"
+        case .approval: return L("Onayını bekliyor", "Needs your approval")
+        case .question: return L("Cevabını bekliyor", "Waiting for your answer")
+        case .done: return L("Bitti", "Done")
+        case .failed: return L("Olmadı", "Failed")
+        case .stopped: return L("Durduruldu", "Stopped")
         }
     }
 
-    private func time(_ s: TimeInterval) -> String { s < 60 ? "\(Int(s)) sn" : "\(Int(s) / 60) dk \(Int(s) % 60) sn" }
+    private func time(_ s: TimeInterval) -> String { s < 60 ? "\(Int(s)) \(L("sn", "s"))" : "\(Int(s) / 60) \(L("dk", "min")) \(Int(s) % 60) \(L("sn", "s"))" }
 }
 
 /// Says exactly what would be done. Only a click decides: the open microphone could mishear a yes.
-private struct ApprovalView: View {
+struct ApprovalView: View {
     let approval: Job.Approval
     let decide: (Bool) -> Void
 
@@ -121,8 +123,8 @@ private struct ApprovalView: View {
             }
             .frame(height: min(190, CGFloat(approval.details.reduce(0) { $0 + 34 + ($1.1.count / 38) * 15 })))
             HStack(spacing: 8) {
-                Button("Vazgeç") { decide(false) }.buttonStyle(OtagButton())
-                Button("Onayla") { decide(true) }.buttonStyle(OtagButton(kind: .main))
+                Button(L("Vazgeç", "Cancel")) { decide(false) }.buttonStyle(OtagButton())
+                Button(L("Onayla", "Approve")) { decide(true) }.buttonStyle(OtagButton(kind: .main))
             }
             .font(Type.body(12, .semibold))
         }
@@ -139,7 +141,7 @@ struct CopyButton: View {
             NSPasteboard.general.setString(text, forType: .string)
             copied = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
-        } label: { Label(copied ? "Kopyalandı" : "Kopyala", systemImage: copied ? "checkmark" : "doc.on.doc") }
+        } label: { Label(copied ? L("Kopyalandı", "Copied") : L("Kopyala", "Copy"), systemImage: copied ? "checkmark" : "doc.on.doc") }
             .buttonStyle(OtagButton())
     }
 }

@@ -7,10 +7,13 @@ final class Job: ObservableObject, Identifiable {
 
     let id: Int
     let title: String
+    let instructions: String
     let started = Date()
+    /// Everything it did, in order.
+    fileprivate(set) var trail: [String] = []
     @Published var state = State.starting
     /// What it is doing now, in a few words.
-    @Published var step = "Hazırlanıyor"
+    @Published var step = L("Hazırlanıyor", "Getting ready")
     @Published var text = ""
     @Published var approval: Approval?
     @Published var ended: Date?
@@ -19,7 +22,7 @@ final class Job: ObservableObject, Identifiable {
     /// carry what was read to someone else.
     fileprivate var hasReadPrivate = false
 
-    init(id: Int, title: String) { self.id = id; self.title = title }
+    init(id: Int, title: String, instructions: String = "") { (self.id, self.title, self.instructions) = (id, title, instructions) }
 
     var isOpen: Bool { [.starting, .working, .approval, .question].contains(state) }
 }
@@ -35,7 +38,7 @@ private final class Worker {
 
     static let system = """
     You do one background job for the user of Otag, a voice assistant on their Mac, using their connected \
-    services (mail, calendar, second brain, files and others) and the web. You cannot see or touch the screen.
+    services (mail, calendar, files, notes and others) and the web. You cannot see or touch the screen.
 
     - Load the tools you need with ToolSearch first. Be quick and take the shortest path.
     - The user's own skills start with "my:". Use one when the job matches it or names it. Commands and \
@@ -56,9 +59,9 @@ private final class Worker {
         process.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["OTAG_CLAUDE"] ?? "\(home)/.local/bin/claude")
         process.arguments = [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--model", "sonnet", "--effort", "low", "--tools", "WebSearch,WebFetch,ToolSearch,Skill,Read,Write,Edit,Bash",
+            "--model", Settings.shared.jobModel.rawValue, "--effort", Settings.shared.jobEffort.rawValue, "--tools", "WebSearch,WebFetch,ToolSearch,Skill,Read,Write,Edit,Bash",
             "--permission-prompt-tool", "stdio", "--permission-mode", "default", "--setting-sources", "",
-            "--no-session-persistence", "--system-prompt", Worker.system,
+            "--no-session-persistence", "--system-prompt", Worker.system + "\n\n" + Settings.prompt,
         ] + (Skills.plugin().map { ["--plugin-dir", $0.path] } ?? [])
         // The servers set up on this Mac, such as Teams; the claude.ai connectors come by themselves.
         let own = "\(home)/.claude.json"
@@ -106,6 +109,8 @@ final class Jobs: ObservableObject {
     @Published var all: [Job] = []
     /// A job finished, asks, or needs a decision.
     var onNews: (Job) -> Void = { _ in }
+    /// A job came to its end, to be remembered.
+    var onEnd: (Job) -> Void = { _ in }
     private var spare: Worker?
     private var nextID = 1
     /// Connectors are ready about this long after the process starts.
@@ -123,6 +128,13 @@ final class Jobs: ObservableObject {
         renewal = Timer.scheduledTimer(withTimeInterval: 610, repeats: false) { [weak self] _ in self?.prepare() }
     }
 
+    /// The next job starts with the settings of now; running ones go on as they are.
+    func renew() {
+        spare?.stop()
+        spare = nil
+        prepare()
+    }
+
     private var renewal: Timer?
 
     func shutDown() {
@@ -132,11 +144,11 @@ final class Jobs: ObservableObject {
 
     @discardableResult
     func start(_ title: String, _ instructions: String) -> Job {
-        let job = Job(id: nextID, title: title)
+        let job = Job(id: nextID, title: title, instructions: instructions)
         nextID += 1
         all.insert(job, at: 0)
         guard let worker = spare ?? (try? Worker()) else {
-            finish(job, .failed, "Claude başlatılamadı.")
+            finish(job, .failed, L("Claude başlatılamadı.", "Claude could not be started."))
             return job
         }
         spare = nil
@@ -144,11 +156,11 @@ final class Jobs: ObservableObject {
         worker.onEvent = { [weak self, weak job] event in if let job { self?.handle(event, job) } }
         let date = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute().locale(Locale(identifier: "en_US")))
         let wait = max(0, connecting - -worker.born.timeIntervalSinceNow)
-        if wait > 0 { job.step = "Servislere bağlanıyor" }
+        if wait > 0 { job.step = L("Servislere bağlanıyor", "Connecting to services") }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak job] in
             guard let job, job.state != .stopped else { return }
             job.state = .working
-            job.step = "Başladı"
+            job.step = L("Başladı", "Started")
             worker.say("It is \(date), time zone \(TimeZone.current.identifier).\n\nJob: \(instructions)")
             self?.prepare()
         }
@@ -159,7 +171,7 @@ final class Jobs: ObservableObject {
     func answer(_ job: Job, _ text: String) {
         guard let worker = job.worker else { return }
         job.state = .working
-        job.step = "Devam ediyor"
+        job.step = L("Devam ediyor", "Going on")
         job.ended = nil
         worker.say(text)
     }
@@ -181,7 +193,7 @@ final class Jobs: ObservableObject {
         reply(job, approval.request, yes, approval.input)
         job.approval = nil
         job.state = .working
-        job.step = yes ? "Onayladın, yapıyor" : "Reddettin, devam ediyor"
+        job.step = yes ? L("Onayladın, yapıyor", "Approved, doing it") : L("Reddettin, devam ediyor", "Declined, going on")
         print("job \(job.id): \(yes ? "approved" : "declined") \(approval.service) \(approval.action)")
     }
 
@@ -205,6 +217,7 @@ final class Jobs: ObservableObject {
         objectWillChange.send()
         print("job \(job.id) \(state) after \(Int(-job.started.timeIntervalSinceNow)) s: \(text.prefix(300))")
         if state != .stopped { onNews(job) }
+        if state == .done || state == .failed { onEnd(job) }
     }
 
     private func handle(_ event: [String: Any], _ job: Job) {
@@ -213,6 +226,7 @@ final class Jobs: ObservableObject {
             let blocks = (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
             for block in blocks where block["type"] as? String == "tool_use" {
                 job.step = Jobs.describe(block["name"] as? String ?? "")
+                if job.trail.last != job.step { job.trail.append(job.step) }
             }
         case "control_request":
             guard let request = event["request"] as? [String: Any], let id = event["request_id"] as? String,
@@ -226,7 +240,7 @@ final class Jobs: ObservableObject {
                 finish(job, .question, String(text[..<mark.lowerBound]) + text[mark.upperBound...].trimmingCharacters(in: .whitespaces))
             } else { finish(job, .done, text) }
         case "gone":
-            if job.isOpen { finish(job, .failed, "Bağlantı koptu.") }
+            if job.isOpen { finish(job, .failed, L("Bağlantı koptu.", "The connection was lost.")) }
         default: break
         }
     }
@@ -262,26 +276,26 @@ final class Jobs: ObservableObject {
         job.approval = Job.Approval(request: request, service: Jobs.service(tool),
                                     action: (parts.last ?? tool).replacingOccurrences(of: "_", with: " "), details: fields, input: input)
         job.state = .approval
-        job.step = "Onayını bekliyor"
+        job.step = L("Onayını bekliyor", "Needs your approval")
         print("job \(job.id) needs approval: \(tool)")
         onNews(job)
     }
 
     static func service(_ tool: String) -> String {
         let parts = tool.components(separatedBy: "__")
-        guard parts.count > 2 else { return tool.hasPrefix("Web") ? "Web" : "Bu Mac" }
+        guard parts.count > 2 else { return tool.hasPrefix("Web") ? "Web" : L("Bu Mac", "This Mac") }
         return parts[1].replacingOccurrences(of: "claude_ai_", with: "").replacingOccurrences(of: "_", with: " ")
     }
 
     private static func describe(_ tool: String) -> String {
         switch tool {
-        case "ToolSearch": return "Araçlara bakıyor"
-        case "WebSearch": return "Webde arıyor"
-        case "WebFetch": return "Sayfa okuyor"
-        case "Skill": return "Skill kullanıyor"
-        case "Read": return "Dosya okuyor"
-        case "Write", "Edit": return "Dosya yazıyor"
-        case "Bash": return "Komut çalıştırıyor"
+        case "ToolSearch": return L("Araçlara bakıyor", "Looking for tools")
+        case "WebSearch": return L("Webde arıyor", "Searching the web")
+        case "WebFetch": return L("Sayfa okuyor", "Reading a page")
+        case "Skill": return L("Skill kullanıyor", "Using a skill")
+        case "Read": return L("Dosya okuyor", "Reading a file")
+        case "Write", "Edit": return L("Dosya yazıyor", "Writing a file")
+        case "Bash": return L("Komut çalıştırıyor", "Running a command")
         default: return "\(service(tool)): \((tool.components(separatedBy: "__").last ?? tool).replacingOccurrences(of: "_", with: " "))"
         }
     }
