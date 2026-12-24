@@ -138,7 +138,13 @@ Talking, clicking, drawing, pictures and the camera work with both. Background j
 - If you have an `AGENTS.md` in `~/.codex`, Codex shows it to the model here as well.
 
 The Claude side does not use the Mac app's hook to ask before something is sent, as a hook needs a shell. It uses
-permission rules, which hold in auto mode too; this was checked with a made-up service on a Mac.
+permission rules, which hold in auto mode too; this was checked with a made-up service on a Mac, with Claude Code
+2.1.335. Whether much older versions know rules of this form has not been checked, so keep Claude Code up to date.
+
+The ChatGPT side was written after Codex's own source (0.180.0) and tested against a pretend server only. One thing to
+look at on a real PC: Otag puts its stricter rules for commands into its own folder and tells Codex to trust that folder
+for the job. If Codex on Windows did not take that folder for the same one, a command that you once allowed for good in
+Codex itself could run without asking.
 
 ## Before you use it
 
@@ -156,6 +162,7 @@ permission rules, which hold in auto mode too; this was checked with a made-up s
 - Nothing of the Windows layer has run yet. The most likely surprises: how quickly UI Automation reads large web pages,
   whether apps come to the front when they should, the look and place of the windows on scaled or several screens, and
   sound devices that behave in their own way.
+- The Windows part of the approval for ChatGPT jobs, see above.
 - The orb lives on the main screen only.
 - With the processor alone, the accurate speech model may be too slow to be useful.
 - Desktops are read from a place in the registry that Microsoft does not document and may change.
