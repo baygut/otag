@@ -3,8 +3,9 @@
 The Windows version of [Otag](../README.md): the same voice assistant, written again for Windows. It shares the Mac
 app's behaviour, its prompt, its commands and the shape of its memory file, but no code.
 
-> **Not yet run on Windows.** It was written on a Mac. The table below says for each part what is a fact and what is
-> only written. Testers: start with [TESTING.md](TESTING.md) (in Turkish).
+> **Not yet used by anybody on a real PC.** It was written on a Mac. On GitHub's Windows machine it builds, passes its
+> tests, starts and shows its windows; microphone, camera, clicking and jobs have not been tried there. In the table below
+> "compiled" means that nobody has seen that part at work. Testers: start with [TESTING.md](TESTING.md) (in Turkish).
 
 **Why C# and WPF.** Otag needs windows that float over everything, let clicks through and never take the focus; the
 names of the controls in other apps; the mouse and keyboard; and Windows' own camera, text recognition and media
@@ -159,7 +160,7 @@ Codex itself could run without asking.
 
 ## Known risks
 
-- Nothing of the Windows layer has run yet. The most likely surprises: how quickly UI Automation reads large web pages,
+- Little of the Windows layer has been tried. The most likely surprises: how quickly UI Automation reads large web pages,
   whether apps come to the front when they should, the look and place of the windows on scaled or several screens, and
   sound devices that behave in their own way.
 - The Windows part of the approval for ChatGPT jobs, see above.

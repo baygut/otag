@@ -1,7 +1,8 @@
 # Otag'ı Windows'ta deneme rehberi
 
-Teşekkürler! Bu, Otag'ın Windows sürümünün ilk denemesi. **Uygulama bir Mac'te yazıldı ve daha önce hiçbir Windows
-bilgisayarda çalışmadı.** Yani bir şeylerin bozuk çıkması normal; aradığımız da tam olarak bu.
+Teşekkürler! Bu, Otag'ın Windows sürümünün ilk denemesi. **Uygulama bir Mac'te yazıldı. GitHub'daki
+bir Windows makinesinde açıldı ve pencereleri göründü, ama henüz kimse gerçek bir bilgisayarda konuşarak kullanmadı.** Yani
+bir şeylerin bozuk çıkması normal; aradığımız da tam olarak bu.
 
 Otag sesle çalışan bir yardımcı: konuşursun, o tıklar, yazar, kaydırır, çizer. Uzun işleri arka planda yapar.
 
