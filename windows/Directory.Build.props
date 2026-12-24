@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Lets the WPF project compile on a Mac or Linux too. Running it needs Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Version>0.1.0</Version>
+    <Product>Otag</Product>
+    <Company>Otag</Company>
+    <!-- No paths of the building machine in the published files. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/otag/</PathMap>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+</Project>
