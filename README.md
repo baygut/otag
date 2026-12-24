@@ -63,8 +63,8 @@ Put names and terms it should spell right in `words.txt`.
 | Type instead | Control+Option+Space |
 | Stop | Say "dur", or press Escape |
 | Approve or decline | The buttons under the orb, or "onaylıyorum" / "gönderme" |
-| Pause listening | Say "dinlemeyi duraklat", or use the menu bar. This closes the microphone and gives the Mac its normal sound back |
-| See the jobs | Click the orb |
+| Pause listening | Click the orb, say "dinlemeyi duraklat", or use the menu bar. This closes the microphone and gives the Mac its normal sound back |
+| See the jobs | Jobs in the window, or say "görevleri göster" |
 | Move the orb | Hold it for a moment and drag. Corners and edges pull it in gently |
 | Open the window | Say "Otag'ı aç", or use the menu bar |
 | Change language, model or orb size | Settings in the window |
@@ -88,7 +88,7 @@ microphone -> macOS speech (live words, pauses) + Whisper (final text), both on 
 | `Ink.swift` | The hand-drawn pen |
 | `Camera.swift` | Looking at what you hold up |
 | `Store.swift`, `Services.swift`, `Settings.swift`, `Home.swift` | What it remembers, what it can reach, what you chose, and the window that shows it |
-| `Hud.swift`, `Orb.swift`, `Carry.swift`, `JobPanel.swift`, `Cards.swift`, `Theme.swift` | What you see |
+| `Hud.swift`, `Orb.swift`, `Carry.swift`, `Markdown.swift`, `JobPanel.swift`, `Cards.swift`, `Theme.swift` | What you see |
 | `main.swift` | Puts it together |
 
 ## Before you use it

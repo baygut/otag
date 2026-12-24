@@ -216,8 +216,8 @@ final class Agent {
                     if looks > 0, verb != "camera" { closeCamera() }
                     switch verb {
                     case "more": final = .more
-                    case "ask": final = .question(rest)
-                    case "done": final = .answer(rest)
+                    case "ask": final = .question(rest.replacingOccurrences(of: "\\n", with: "\n"))
+                    case "done": final = .answer(rest.replacingOccurrences(of: "\\n", with: "\n"))
                     case "ignore": final = .ignored
                     case "look": paused = true
                     case "see": paused = true; wantsPicture = true

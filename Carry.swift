@@ -179,7 +179,7 @@ struct OrbSpot: View {
                 .contentShape(Circle())
                 .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("stage")).onChanged(changed).onEnded(ended))
                 .modifier(Hot(name: "mark", model: model))
-                .help(L("Tıkla: görevler. Basılı tut: taşı.", "Click for the jobs. Hold to move."))
+                .help(L("Tıkla: sustur veya dinlet. Basılı tut: taşı.", "Click to pause or listen. Hold to move."))
                 .position(motion.at)
         }
     }

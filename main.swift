@@ -465,7 +465,7 @@ final class App: NSObject, NSApplicationDelegate {
             print("\n> chose: \($0)")
             self?.submit($0, heard: false)
         }
-        hud.onClick = { [weak self] in self?.showJobs(self?.jobPanel == nil) }
+        hud.onClick = { [weak self] in self?.setMuted(self?.listener?.isMuted == false, by: "orb") }
         jobs.onNews = { [weak self] job in
             guard let self else { return }
             // It shows by itself under the orb.
@@ -622,7 +622,7 @@ final class App: NSObject, NSApplicationDelegate {
         showMuted(on)
         print("\(on ? "Muted" : "Listening again") (\(source))")
         hud.setResting(on ? .muted : .idle)
-        hud.hint(on ? L("Dinlemiyorum. Control+Option+Space ile devam et.", "Not listening. Control+Option+Space to go on.") : L("Dinliyorum", "Listening"), on ? .muted : .idle)
+        hud.hint(on ? L("Dinlemiyorum. Küreye tıklayınca dinlerim.", "Not listening. Click the orb and I will.") : L("Dinliyorum", "Listening"), on ? .muted : .idle)
     }
 
     private func showMuted(_ on: Bool) {

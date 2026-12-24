@@ -61,8 +61,7 @@ private struct JobRow: View {
                 .help(job.isOpen ? L("Durdur", "Stop") : L("Kaldır", "Remove"))
             }
             if !job.text.isEmpty {
-                Text(LocalizedStringKey(job.text.replacingOccurrences(of: "\n- ", with: "\n• ").replacingOccurrences(of: #"^- "#, with: "• ", options: .regularExpression))).font(Type.body(12)).lineSpacing(2).lineLimit(job.state == .question ? 8 : 5)
-                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.primary.opacity(0.9))
+                Markdown(text: job.text, size: 12, lines: job.state == .question ? 9 : 5).foregroundStyle(.primary.opacity(0.9))
                 HStack(spacing: 8) {
                     CopyButton(text: job.text)
                     if job.state == .done { Button(L("Aç", "Open"), action: open).buttonStyle(OtagButton()) }

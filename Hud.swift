@@ -256,11 +256,10 @@ private struct StageView: View {
                 .onAppear { focused = true }
                 .transition(.scale(scale: 0.8, anchor: from).combined(with: .opacity))
         } else if !model.text.isEmpty {
-            Hug(most: 400) {
-                Text(model.text).font(Type.body(14, .medium)).lineSpacing(3).lineLimit(14).multilineTextAlignment(.leading)
-            }
+            Hug(most: 400) { Markdown(text: model.text, weight: .medium, lines: 16) }
                 .padding(.horizontal, 20).padding(.vertical, 14)
                 .glassEffect(model.mood == .question ? .regular.tint(Otag.orange.opacity(0.32)) : .regular, in: .rect(cornerRadius: 24))
+                .modifier(Hot(name: "links", model: model, if: model.text.contains("http") || model.text.contains("](")))
                 .transition(.scale(scale: 0.8, anchor: from).combined(with: .opacity))
         } else if !model.step.isEmpty {
             Hug(most: 280) { Text(model.step).font(Type.body(12, .medium)).lineLimit(1).contentTransition(.opacity) }
@@ -288,10 +287,12 @@ private struct Hug: Layout {
 struct Hot: ViewModifier {
     let name: String
     let model: Hud.Model
+    var `if` = true
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("stage")) } action: { model.hot[name] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("stage")) } action: { model.hot[name] = `if` ? $0 : nil }
+            .onChange(of: `if`) { _, on in if !on { model.hot[name] = nil } }
             .onDisappear { model.hot[name] = nil }
     }
 }

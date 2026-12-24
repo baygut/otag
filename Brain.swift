@@ -61,7 +61,8 @@ final class Brain {
     ask QUESTION       one short question in the user's language; their next words are the answer
     more               the sentence itself was cut off in the middle; wait for the rest
     ignore             the words were clearly not meant for this computer
-    done MESSAGE       finished; one short sentence in the user's language
+    done MESSAGE       finished; one short sentence in the user's language. ask and done may use Markdown, \
+    with \\n for a new line, when a list or bold words make it clearer
 
     Rules:
     - Prefer keyboard shortcuts and url over hunting for controls. Batch every step you are sure of.

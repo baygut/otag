@@ -20,6 +20,8 @@ struct CardView: View {
     @State private var text: String
     @State private var ticked: Set<Int> = []
     @State private var end = Date()
+    /// Formatted text is shown as such, and as plain text while it is changed.
+    @State private var isEditing = false
 
     init(card: Card, close: @escaping () -> Void, choose: @escaping (String) -> Void) {
         self.card = card
@@ -41,9 +43,13 @@ struct CardView: View {
             if card.kind == .text || card.kind == .table || card.kind == .list {
                 HStack {
                     if card.kind == .text {
-                        Text("\(text.split { $0.isWhitespace }.count) kelime").font(Type.body(11)).foregroundStyle(.secondary)
+                        let count = text.split { $0.isWhitespace }.count
+                        Text(L("\(count) kelime", some(count, "word"))).font(Type.body(11)).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if card.kind == .text, isEditing || MarkdownBlock.isIn(text) {
+                        Button(isEditing ? L("Bitti", "Done") : L("Düzenle", "Edit")) { isEditing.toggle() }.buttonStyle(OtagButton()).font(Type.body(12, .medium))
+                    }
                     CopyButton(text: card.kind == .text ? text : card.body).font(Type.body(12, .medium))
                 }
             }
@@ -54,6 +60,9 @@ struct CardView: View {
 
     @ViewBuilder private var content: some View {
         switch card.kind {
+        case .text where !isEditing && MarkdownBlock.isIn(text):
+            Fitted(most: 380) { Markdown(text: text).textSelection(.enabled) }
+                .padding(14).background(.black.opacity(0.22), in: .rect(cornerRadius: 14))
         case .text:
             TextEditor(text: $text).font(Type.body(14)).lineSpacing(4).scrollContentBackground(.hidden)
                 .frame(height: min(340, max(76, CGFloat(card.body.count / 52 + card.body.filter { $0 == "\n" }.count + 2) * 21)))
@@ -104,5 +113,19 @@ struct CardView: View {
                     .onChange(of: left == 0) { _, done in if done { NSSound(named: "Glass")?.play() } }
             }
         }
+    }
+}
+
+/// As high as what is in it, and scrolling from a certain height on.
+private struct Fitted<Content: View>: View {
+    let most: CGFloat
+    @ViewBuilder let content: Content
+    @State private var height: CGFloat = 60
+
+    var body: some View {
+        ScrollView {
+            content.frame(maxWidth: .infinity, alignment: .leading).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize).frame(height: min(height, most))
     }
 }

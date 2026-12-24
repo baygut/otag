@@ -174,9 +174,6 @@ private func dayName(_ d: Date) -> String {
     return d.formatted(.dateTime.day().month(.wide).weekday(.wide).locale(Settings.locale))
 }
 private func duration(_ s: Double) -> String { s < 60 ? "\(max(1, Int(s))) \(L("sn", "s"))" : "\(Int(s) / 60) \(L("dk", "min")) \(Int(s) % 60) \(L("sn", "s"))" }
-private func tidy(_ text: String) -> LocalizedStringKey {
-    LocalizedStringKey(text.replacingOccurrences(of: "\n- ", with: "\n• ").replacingOccurrences(of: #"^- "#, with: "• ", options: .regularExpression))
-}
 
 /// A page's name with one line that says where things stand.
 private struct PageHead<Extra: View>: View {
@@ -287,7 +284,7 @@ private struct FlowPage: View {
                     Text(job.title).font(Type.body(14, .semibold))
                     Text(job.seconds.map { L("Arka planda \(duration($0))", "In the background, \(duration($0))") } ?? L("Arka planda", "In the background")).font(Type.body(12)).foregroundStyle(Tone.soft)
                 }
-                Text(tidy(job.text)).font(Type.body(13)).foregroundStyle(Tone.body).lineSpacing(3).lineLimit(6).textSelection(.enabled)
+                Markdown(text: job.text, size: 13, lines: 7).foregroundStyle(Tone.body).textSelection(.enabled)
                 Button(L("Tamamını aç", "Open it all")) { open(Card(kind: .text, title: job.title, body: job.text)) }.buttonStyle(.plain).font(Type.body(12, .medium)).foregroundStyle(Otag.accent)
             }
             .modifier(Said(by: .otag))
@@ -298,7 +295,7 @@ private struct FlowPage: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Label(item.title, systemImage: "bookmark.fill").font(Type.body(14, .semibold)).labelStyle(TintedIcon())
-                    if !item.text.isEmpty { Text(item.text).font(Type.body(13)).foregroundStyle(Tone.body).lineSpacing(3).lineLimit(4) }
+                    if !item.text.isEmpty { Markdown(text: item.text, size: 13, lines: 4).foregroundStyle(Tone.body) }
                 }
             }
             .modifier(Said(by: .otag))
@@ -358,7 +355,7 @@ private struct TurnRow: View {
             Text(turn.user).font(Type.body(14)).foregroundStyle(Otag.peach).lineSpacing(3).textSelection(.enabled).modifier(Said(by: .user))
                 .accessibilityLabel(L("Sen: ", "You: ") + turn.user)
             if !turn.otag.isEmpty {
-                Text(tidy(turn.otag)).font(Type.body(14)).foregroundStyle(Tone.text).lineSpacing(3.5).textSelection(.enabled).modifier(Said(by: .otag))
+                Markdown(text: turn.otag).foregroundStyle(Tone.text).textSelection(.enabled).modifier(Said(by: .otag))
                     .accessibilityLabel("Otag: " + turn.otag)
             }
             HStack(spacing: 12) {
@@ -425,7 +422,7 @@ private struct LiveRow: View {
                 Button(L("Durdur", "Stop")) { jobs.stop(job) }.buttonStyle(OtagButton()).font(Type.body(12, .medium))
             }
             if job.state == .question {
-                Text(tidy(job.text)).font(Type.body(13)).foregroundStyle(Tone.body)
+                Markdown(text: job.text, size: 13).foregroundStyle(Tone.body)
                 TextField(L("Cevabın", "Your answer"), text: $reply).textFieldStyle(.plain).font(Type.body(13)).padding(.horizontal, 12).frame(height: 34)
                     .background(.black.opacity(0.3), in: .rect(cornerRadius: 9)).onSubmit { if !reply.isEmpty { jobs.answer(job, reply); reply = "" } }
             }
@@ -488,7 +485,7 @@ private struct JobsPage: View {
                     Text([dayName(job.at) + " " + clock(job.at), job.seconds.map { L("\(duration($0)) sürdü", "took \(duration($0))") }, job.ok ? nil : L("Tamamlanamadı", "Not completed")].compactMap { $0 }.joined(separator: ", "))
                         .font(Type.body(12)).foregroundStyle(Tone.soft)
                 }
-                Text(tidy(job.text)).font(Type.body(14)).foregroundStyle(Tone.body).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Markdown(text: job.text).foregroundStyle(Tone.body).textSelection(.enabled)
                 HStack(spacing: 8) {
                     CopyButton(text: job.text)
                     Button(L("Kaydet", "Save")) { store.save(job.title, job.text) }.buttonStyle(OtagButton())
@@ -557,7 +554,7 @@ private struct SavedTile: View {
             VStack(alignment: .leading, spacing: 10) {
                 Group {
                     if let picture { Image(nsImage: picture).resizable().scaledToFit().padding(10).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0xFBF7F0)) } else {
-                        Text(tidy(item.text)).font(Type.body(12.5)).foregroundStyle(Tone.body).lineSpacing(3).multilineTextAlignment(.leading).padding(14)
+                        Markdown(text: item.text, size: 12.5, lines: 8).foregroundStyle(Tone.body).padding(14)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Tone.raised)
                     }
                 }
@@ -745,8 +742,8 @@ private struct SettingsPage: View {
                 row(L("Düşünme", "Thinking"), about(settings.jobEffort)) { efforts($settings.jobEffort) }
 
                 group(L("Başlangıç", "Start"))
-                row(L("Açılınca dinle", "Listen when opened"), L("Kapalıysa Otag mikrofonu kapalı başlar. Control+Option+Space ile açarsın.",
-                                                                 "When off, Otag starts with the microphone off. Control+Option+Space turns it on.")) {
+                row(L("Açılınca dinle", "Listen when opened"), L("Kapalıysa Otag mikrofonu kapalı başlar. Küreye tıklayınca dinler.",
+                                                                 "When off, Otag starts with the microphone off. A click on the orb turns it on.")) {
                     Toggle("", isOn: $settings.listensAtStart).toggleStyle(.switch)
                 }
             }
