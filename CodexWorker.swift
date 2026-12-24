@@ -53,7 +53,7 @@ final class CodexWorker: Worker {
 
     private func boot() {
         guard let tool = Provider.chatgpt.tool,
-              let server = try? Codex(tool, on: queue, settings: ["web_search=\"live\"", "apps._default.default_tools_approval_mode=\"prompt\""]) else { fail(Provider.chatgpt.missing); return }
+              let server = try? Codex(tool, on: queue, settings: ["web_search=\"live\"", "sandbox_workspace_write.exclude_slash_tmp=true", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "apps._default.default_tools_approval_mode=\"prompt\""]) else { fail(Provider.chatgpt.missing); return }
         self.server = server
         server.onEvent = { [weak self] in self?.handle($0, $1) }
         server.onAsk = { [weak self] in self?.ask($0, $1, $2) }
@@ -70,6 +70,7 @@ final class CodexWorker: Worker {
         // Each server asks before each tool, also where the user once told Codex never to ask again.
         let servers = Codex.servers(config).mapValues { CodexWorker.asking($0) }.merging(Codex.servers(config).filter { Codex.drivesScreen($0.key) }.mapValues { _ in ["enabled": false] }) { $1 }
         let apps = ((config["config"] as? Codex.Object)?["apps"] as? Codex.Object ?? [:]).compactMapValues { $0 as? Codex.Object }.mapValues { CodexWorker.asking($0) }
+        // Said to be trusted for this thread. Codex would otherwise write that into the user's settings by itself.
         let folder = CodexWorker.folder()
         server?.call("thread/start", [
             "model": choice.model, "modelProvider": "openai", "ephemeral": true, "cwd": folder, "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write",

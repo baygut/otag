@@ -87,6 +87,7 @@ struct HomeView: View {
         .tint(Otag.orange)
         .ignoresSafeArea()
         .onAppear { services.refresh() }
+        .onChange(of: settings.provider) { services.refresh() }
     }
 
     private var waiting: Int { jobs.listed.filter { $0.state == .approval || $0.state == .question }.count }
@@ -671,7 +672,7 @@ private struct ServicesPage: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(L("Giriş bekleyenler", "Waiting for sign-in")).font(Type.body(15, .semibold))
                         Spacer()
-                        Button(L("\(provider.name)'da aç", "Open in \(provider.name)")) { NSWorkspace.shared.open(provider.servicesPage) }
+                        Button(L("\(provider.at) aç", "Open in \(provider.name)")) { NSWorkspace.shared.open(provider.servicesPage) }
                             .buttonStyle(.plain).font(Type.body(12, .medium)).foregroundStyle(Otag.accent)
                     }
                     .padding(.top, 30).padding(.bottom, 8)

@@ -18,7 +18,7 @@ enum Provider: String, CaseIterable {
         if let other = ProcessInfo.processInfo.environment[self == .claude ? "OTAG_CLAUDE" : "OTAG_CODEX"] { return first([other]) }
         switch self {
         case .claude:
-            return first(["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"])
+            return first(["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]) ?? Shell.find("claude")
         case .chatgpt:
             return (first(["\(home)/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]) ?? Shell.find("codex")).map(Provider.native)
                 // The ChatGPT app brings its own.
@@ -95,6 +95,8 @@ enum Provider: String, CaseIterable {
     /// "to Claude". Turkish endings follow the sound of the name.
     var to: String { self == .claude ? L("Claude'a", "Claude") : L("ChatGPT'ye", "ChatGPT") }
 
+    var at: String { self == .claude ? L("Claude'da", "Claude") : L("ChatGPT'de", "ChatGPT") }
+
     var missing: String {
         switch self {
         case .claude: return L("Claude Code bulunamadı. code.claude.com adresinden kur ve giriş yap, ya da Ayarlar'da ChatGPT'yi seç.",
@@ -136,7 +138,7 @@ enum Provider: String, CaseIterable {
         }
     }
 
-    var servicesPage: URL { URL(string: self == .claude ? "https://claude.ai/settings/connectors" : "https://chatgpt.com/#settings/Connectors")! }
+    var servicesPage: URL { URL(string: self == .claude ? "https://claude.ai/settings/connectors" : "https://chatgpt.com")! }
 
     func skillsNote(_ n: Int) -> String {
         switch self {

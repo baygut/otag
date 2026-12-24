@@ -10,11 +10,11 @@ final class Services: ObservableObject {
     private(set) var skills = Services.names
 
     func refresh() {
-        guard !loading else { return }
-        loading = true
-        skills = Services.names
         let provider = Settings.shared.provider
         if shown != provider { (shown, items) = (provider, Services.kept) }
+        skills = Services.names
+        guard !loading else { return }
+        loading = true
         DispatchQueue.global(qos: .userInitiated).async {
             let found = provider.services()
             DispatchQueue.main.async {
