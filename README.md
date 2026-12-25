@@ -54,16 +54,18 @@ Otag uses Claude when both are there. Change it under Settings, Subscription.
 git clone https://github.com/baygut/otag.git
 cd otag
 ./setup.sh
-open Otag.app
 ```
 
-The setup shows each step and how far it is, takes a few minutes and downloads the speech model (about 1.6 GB).
-Stopped halfway, it goes on from there when you run it again; `setup.log` has the details. To update later:
-`git pull && ./build.sh`, then open it again. Without a signing certificate of your own, macOS may ask for the
-permissions again after an update.
+The setup puts Otag into your Applications folder and opens it. It has no icon in the Dock: look for the orb on
+the screen and the fox in the menu bar. The setup shows each step and how far it is, takes a few minutes and
+downloads the speech model (about 1.6 GB). Stopped halfway, it goes on from there when you run it again;
+`setup.log` has the details.
+
+To update later: `git pull && ./setup.sh`. What is already there is not downloaded again. Without a signing
+certificate of your own, macOS may ask for the permissions again after an update.
 
 macOS asks for Accessibility and Microphone, and for Screen Recording and Camera the first time it needs them.
-Put names and terms it should spell right in `words.txt`.
+Put names and terms it should spell right in `~/Library/Application Support/Otag/speech/words.txt`, one per line.
 
 | To | Do this |
 |---|---|

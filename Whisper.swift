@@ -9,10 +9,11 @@ final class Whisper: @unchecked Sendable {
     private var output: FileHandle?
     private var pending = Data()
 
-    /// The folder that holds Otag.app, unless a test says otherwise.
+    /// Where setup.sh puts the speech files, so that the app can be anywhere. Older setups had them next to the app.
     private static var home: URL {
-        ProcessInfo.processInfo.environment["OTAG_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? Bundle.main.bundleURL.deletingLastPathComponent()
+        if let place = ProcessInfo.processInfo.environment["OTAG_HOME"] { return URL(fileURLWithPath: place) }
+        let own = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Otag/speech")
+        return FileManager.default.fileExists(atPath: own.appendingPathComponent("whisper_server.py").path) ? own : Bundle.main.bundleURL.deletingLastPathComponent()
     }
 
     func start() {

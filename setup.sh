@@ -1,9 +1,12 @@
 #!/bin/bash
-# One-time setup. Shows what it is doing all the time; the details of every step go to setup.log.
+# Installs Otag into Applications, and updates it. Shows what it is doing all the time; the details of every step go to setup.log.
 #   ./setup.sh           with colours and progress
 #   ./setup.sh --plain   one line for each step, also when the output is not a terminal
 cd "$(dirname "$0")" || exit 1
 root=$PWD log=$PWD/setup.log
+# The speech files live here and not next to the app. The app goes where all apps are.
+speech="$HOME/Library/Application Support/Otag/speech"
+apps=/Applications
 : > "$log"
 
 # --- Language: Turkish when the Mac's languages include it, or OTAG_LANG=tr|en.
@@ -62,7 +65,7 @@ bar() {
   printf '%s%s%s' "$O" "$out" "$N"
 }
 
-names=("$(t "Mac uygun mu" "Checking your Mac")" "$(t "Python ortamı" "Python environment")" "$(t "Ses tanıma paketleri" "Speech packages")" "$(t "Ses modeli" "Speech model")" "$(t "Otag derleniyor" "Building Otag")")
+names=("$(t "Mac uygun mu" "Checking your Mac")" "$(t "Python ortamı" "Python environment")" "$(t "Ses tanıma paketleri" "Speech packages")" "$(t "Ses modeli" "Speech model")" "$(t "Otag derlenip kuruluyor" "Building and installing Otag")")
 total=${#names[@]} number=0
 
 # All steps are on the screen from the start; the cursor rests below them.
@@ -146,31 +149,50 @@ model_progress() {
   if [ -n "$1" ]; then echo "$now"; else printf '%s %s%d / %d MB%s' "$(bar "$now" "$size")" "$D" "$now" "$size" "$(left "$now" "$size")"; fi
 }
 # Without Hugging Face's own faster way, which writes where nobody can see how far it is.
-get_model() { HF_HUB_DISABLE_XET=1 HF_HUB_DISABLE_PROGRESS_BARS=1 .venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('$model')"; }
+get_model() { HF_HUB_DISABLE_XET=1 HF_HUB_DISABLE_PROGRESS_BARS=1 "$speech/.venv/bin/python" -c "from huggingface_hub import snapshot_download; snapshot_download('$model')"; }
 
 packages_progress() {
-  local now; now=$(megabytes .venv); [ "$now" -gt 760 ] && now=760
+  local now; now=$(megabytes "$speech/.venv"); [ "$now" -gt 760 ] && now=760
   if [ -n "$1" ]; then echo "$now"; else printf '%s %s%d / 760 MB' "$(bar "$now" 760)" "$D" "$now"; fi
 }
-have_packages() { .venv/bin/python -c 'import importlib.util as u, sys; sys.exit(not (u.find_spec("mlx_whisper") and u.find_spec("huggingface_hub")))' 2>/dev/null; }
+have_packages() { "$speech/.venv/bin/python" -c 'import importlib.util as u, sys; sys.exit(not (u.find_spec("mlx_whisper") and u.find_spec("huggingface_hub")))' 2>/dev/null; }
+
+# --- The app
+is_otag() { [ "$(defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = app.otag.desktop ]; }
+# Not everybody may write to /Applications, and another app of that name is not ours to replace.
+[ -w "$apps" ] && { [ ! -e "$apps/Otag.app" ] || is_otag "$apps/Otag.app"; } || apps=$HOME/Applications
+install_app() {
+  local made; made=$(mktemp -d) || return
+  # The old one stays until the new one is complete.
+  ./build.sh "$made" && mkdir -p "$apps" && rm -rf "$apps/.Otag.new" && ditto "$made/Otag.app" "$apps/.Otag.new" &&
+    rm -rf "$apps/Otag.app" && mv "$apps/.Otag.new" "$apps/Otag.app" || return
+  # Earlier setups left the app here. Two of them would be confusing.
+  rm -rf "$made" "$root/Otag.app"
+}
+is_open() { pgrep -xU "$UID" Otag > /dev/null; }
 
 # --- Go
 ready=$(t "zaten hazır" "already there")
 header
 list
 check
-if [ -x .venv/bin/python ]; then done_step "$ready"; else step "" python3 -m venv .venv; fi
-if have_packages; then done_step "$ready"; else step packages_progress .venv/bin/python -m pip install --disable-pip-version-check -r requirements.txt; fi
+mkdir -p "$speech"
+# From earlier setups, which kept these in this folder.
+[ -d .venv ] && [ ! -e "$speech/.venv" ] && mv .venv "$speech/.venv"
+[ -f words.txt ] && [ ! -e "$speech/words.txt" ] && mv words.txt "$speech/words.txt"
+[ -f "$speech/words.txt" ] || cp words.example.txt "$speech/words.txt"
+cp whisper_server.py "$speech/"
+if [ -x "$speech/.venv/bin/python" ]; then done_step "$ready"; else step "" python3 -m venv "$speech/.venv"; fi
+if have_packages; then done_step "$ready"; else step packages_progress "$speech/.venv/bin/python" -m pip install --disable-pip-version-check -r requirements.txt; fi
 if have_model; then done_step "$ready"; else step model_progress get_model; fi
-[ -f words.txt ] || cp words.example.txt words.txt
-step "" ./build.sh
+step "" install_app
 
 # --- What comes next
 line=$(printf '─%.0s' $(seq 1 58))
 cat <<END
 
   $O$line$N
-  $B$(t "Otag hazır." "Otag is ready.")$N
+  $B$(t "Otag hazır, Uygulamalar klasöründe." "Otag is ready, in your Applications folder.")$N
 
   $(t "İlk açılışta macOS iki izin ister:" "At the first start macOS asks for two permissions:")
     ${P}•$N $(t "Erişilebilirlik: ekrandaki düğmeleri görüp tıklamak için" "Accessibility: to see and press the buttons on your screen")
@@ -182,7 +204,12 @@ cat <<END
 
 END
 if [ -n "$fancy" ] && [ -t 0 ]; then
+  is_open && printf '  %s\n' "$(t "Otag şu an açık: kapanıp yeni haliyle açılacak, süren işleri durur." "Otag is open now: it will close and open again as the new one, and its running jobs stop.")"
   printf '  %s ' "$(t "Şimdi açmak için Enter'a bas, sonra açmak için Ctrl+C." "Press Enter to open it now, or Ctrl+C to open it later.")"
   trap 'echo; exit 0' INT
-  read -r _ && open "$root/Otag.app"
-else printf '  %s\n\n' "$(t "Açmak için: open Otag.app" "To open it: open Otag.app")"; fi
+  read -r _ || exit 0
+  pkill -xU "$UID" Otag
+  for ((i = 0; i < 50; i++)); do is_open || break; sleep 0.1; done
+  open "$apps/Otag.app"
+elif is_open; then printf '  %s\n\n' "$(t "Otag şu an açık. Yeni hali için kapatıp yeniden aç." "Otag is open now. Quit it and open it again to get the new one.")"
+else printf '  %s\n\n' "$(t "Açmak için: open -a Otag" "To open it: open -a Otag")"; fi

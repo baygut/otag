@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Otag.app here, or in the folder given as the first argument. A real signing identity keeps the macOS permissions across rebuilds.
+# Builds Otag.app here, or in the folder given as the first argument. setup.sh also installs it. A real signing identity keeps the macOS permissions across rebuilds.
 set -e
 cd "$(dirname "$0")"
 app="${1:-.}/Otag.app"
